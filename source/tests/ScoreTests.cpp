@@ -2579,3 +2579,149 @@ TEST(ScoreTest, RestoreUnsaved)
     editor.markSaved();
     EXPECT_FALSE(editor.isModified());
 }
+
+/// @brief Creates a note or chord for the tests of shared staves.
+/// @param steps       Diatonic positions, see Pitch::step; none for a rest.
+/// @param denominator Note value.
+/// @return The event.
+static Event sharedNote(const std::vector<int>& steps, int denominator = 4)
+{
+    Event event;
+    for (const int step : steps)
+        event.pitches.push_back({step, 0});
+    event.value.denominator = denominator;
+    return event;
+}
+
+/// @brief Creates a score with two voices on one staff.
+/// @param upper Events of the upper voice.
+/// @param lower Events of the lower voice.
+/// @return The score.
+static Score sharedStaff(const std::vector<Event>& upper, const std::vector<Event>& lower)
+{
+    Score score;
+    score.voices = {{Clef::Treble, upper}, {Clef::Treble, lower}};
+    score.voices[1].entry.sharesStaff = true;
+    return score;
+}
+
+/// @brief Finds the symbols of a voice in the first bar.
+/// @param score The score.
+/// @param voice Index of the voice.
+/// @return The symbols in order.
+static std::vector<Part> firstBarOf(const Score& score, int voice)
+{
+    std::vector<Part> parts;
+    const std::vector<Measure> measures = buildMeasures(score);
+    for (const Part& part : measures.front().parts)
+        if (part.voice == voice)
+            parts.push_back(part);
+    return parts;
+}
+
+TEST(SharedStaffTest, HasRoomForTwo)
+{
+    std::vector<VoiceEntry> entries(5);
+    for (VoiceEntry& entry : entries)
+        entry.sharesStaff = true;
+    tidyStaves(entries);
+    EXPECT_EQ(stavesOf(entries), (std::vector<int>{0, 0, 1, 1, 2}));
+    EXPECT_FALSE(entries[0].sharesStaff);
+
+    // Voices only stay together with the one they were with.
+    EXPECT_EQ(stavesOf(rearranged(entries, {1, 0, 2, 3, 4})), (std::vector<int>{0, 0, 1, 1, 2}));
+    EXPECT_EQ(stavesOf(rearranged(entries, {0, 2, 1, 3, 4})), (std::vector<int>{0, 1, 2, 3, 4}));
+    EXPECT_EQ(stavesOf(rearranged(entries, {1, 2, 3})), (std::vector<int>{0, 1, 1}));
+}
+
+TEST(SharedStaffTest, DividesBars)
+{
+    const Event whole = sharedNote({33}, 1), rest = sharedNote({}, 1);
+    const auto sides = [](const Score& score) {
+        return std::pair(firstBarOf(score, 0)[0].side, firstBarOf(score, 1)[0].side);
+    };
+    EXPECT_EQ(sides(sharedStaff({whole}, {whole})), std::pair(Side::Upper, Side::Lower));
+
+    // One player does not need the rests of the other voice.
+    Score score = sharedStaff({whole}, {rest});
+    EXPECT_EQ(sides(score), std::pair(Side::Alone, Side::Lower));
+    EXPECT_TRUE(firstBarOf(score, 1)[0].isHidden);
+    score.voices[1].entry.name = "Alto";
+    EXPECT_EQ(sides(score), std::pair(Side::Upper, Side::Lower));
+    EXPECT_FALSE(firstBarOf(score, 1)[0].isHidden);
+
+    // Nothing in the other voice yet
+    EXPECT_EQ(firstBarOf(sharedStaff({whole}, {}), 0)[0].side, Side::Alone);
+
+    // Common rests are written once.
+    score = sharedStaff({sharedNote({}), sharedNote({33})}, {sharedNote({}), sharedNote({30})});
+    EXPECT_FALSE(firstBarOf(score, 0)[0].isHidden);
+    EXPECT_TRUE(firstBarOf(score, 1)[0].isHidden);
+    EXPECT_EQ(firstBarOf(score, 0)[0].side, Side::Alone);
+    EXPECT_EQ(firstBarOf(score, 0)[1].side, Side::Upper);
+}
+
+TEST(SharedStaffTest, AccidentalsCountForBoth)
+{
+    Event sharp = sharedNote({31});
+    sharp.pitches[0].alter = 1;
+    const Event natural = sharedNote({31});
+    const Score score = sharedStaff({sharp, sharedNote({35}), sharp},
+                                    {sharedNote({28}), natural, sharedNote({28})});
+    EXPECT_EQ(firstBarOf(score, 0)[0].accidentals[0], 1);
+    EXPECT_EQ(firstBarOf(score, 1)[1].accidentals[0], 0); // because of the upper voice
+    EXPECT_EQ(firstBarOf(score, 0)[2].accidentals[0], 1); // and back again
+
+    Score apart = score;
+    apart.voices[1].entry.sharesStaff = false;
+    EXPECT_EQ(firstBarOf(apart, 1)[1].accidentals[0], std::nullopt);
+}
+
+TEST(SharedStaffTest, WithoutTheOtherVoice)
+{
+    Score score = sharedStaff({sharedNote({33})}, {sharedNote({28})});
+    score.voices.insert(score.voices.begin(), Voice{});
+    score.voices[1].entry.isShown = false;
+    const Score sheet = sheetOf(score);
+    ASSERT_EQ(sheet.voices.size(), 2u);
+    EXPECT_FALSE(sheet.voices[1].entry.sharesStaff); // not on the staff of the first one
+    // Two staves without names are a piano, no matter how many voices there are.
+    score.voices[1].entry.isShown = true;
+    EXPECT_EQ(instrumentsOf(score.voices), (std::vector<Instrument>{{0, 2}}));
+}
+
+TEST(SharedStaffTest, Editing)
+{
+    Editor editor;
+    for (int i = 0; i < 5; ++i)
+        editor.pressKey(72);
+    editor.setClef(Clef::Bass);
+    ASSERT_TRUE(editor.canAddSecondVoice());
+    editor.addSecondVoice();
+    EXPECT_EQ(editor.voice(), 1);
+    EXPECT_FALSE(editor.canAddSecondVoice());
+    editor.addSecondVoice();
+    ASSERT_EQ(editor.score().voices.size(), 2u);
+    EXPECT_TRUE(editor.score().voices[1].entry.sharesStaff);
+    EXPECT_EQ(editor.score().voices[1].clef, Clef::Bass);
+
+    // It starts in the current bar.
+    editor.pressKey(60);
+    const std::vector<Event>& events = editor.score().voices[1].events;
+    ASSERT_EQ(events.size(), 2u);
+    EXPECT_TRUE(events[0].isRest());
+    EXPECT_EQ(events[0].value.ticks(), 192);
+
+    editor.setClef(Clef::Treble); // for both
+    EXPECT_EQ(editor.score().voices[0].clef, Clef::Treble);
+    EXPECT_EQ(editor.score().voices[1].clef, Clef::Treble);
+
+    editor.setVoice(0);
+    editor.removeVoice();
+    EXPECT_FALSE(editor.score().voices[0].entry.sharesStaff);
+    editor.undo();
+    EXPECT_TRUE(editor.score().voices[1].entry.sharesStaff);
+    editor.moveVoice(1); // changes places on the staff
+    EXPECT_TRUE(editor.score().voices[1].entry.sharesStaff);
+    EXPECT_EQ(editor.score().voices[1].events.size(), 5u);
+}

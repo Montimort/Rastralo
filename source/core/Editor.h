@@ -78,6 +78,15 @@ public:
     /// Does nothing if there are already #kMaxVoices.
     void addVoice();
 
+    /// @brief Adds a voice on the staff of the active one, to enter it from the current bar on.
+    ///
+    /// Does nothing if canAddSecondVoice() is false.
+    void addSecondVoice();
+
+    /// @brief Tells whether there is room for another voice on the staff of the active one.
+    /// @return False if two voices share it already, or if there are #kMaxVoices.
+    bool canAddSecondVoice() const;
+
     /// @brief Removes the active voice with its notes, unless it is the only one.
     void removeVoice();
 
@@ -368,7 +377,7 @@ public:
     /// @brief Adds, removes, reorders and renames the voices, all in one step.
     ///
     /// A voice that no entry comes from is removed with its notes. An added voice gets a bass
-    /// clef and no notes. The active voice stays the same one as long as it is still there;
+    /// clef and no notes, or the clef of the voice above if it shares its staff. The active voice stays the same one as long as it is still there;
     /// otherwise the closest one that is shown takes its place.
     /// @param plan One entry for each voice, from top to bottom. Ignored if it is empty, longer
     ///             than #kMaxVoices, names a voice that does not exist or names one twice, or
@@ -398,7 +407,7 @@ public:
     /// @param joinsRests See Score::joinsRests.
     void setJoinsRests(bool joinsRests);
 
-    /// @brief Changes the clef of the active voice.
+    /// @brief Changes the clef of the active voice, and of the other one on its staff.
     /// @param clef The new clef. The pitches stay the same.
     void setClef(Clef clef);
 
@@ -613,6 +622,10 @@ private:
     /// @brief Gives write access to the events of the active voice.
     /// @return The events. Call checkpoint() before changing them.
     std::vector<Event>& activeEvents() { return m_state.score.voices[m_state.voice].events; }
+
+    /// @brief Moves or removes voices. Call checkpoint() before.
+    /// @param order For each voice afterwards, its index so far.
+    void rearrange(const std::vector<int>& order);
 
     /// @brief Finds a voice that can become active.
     /// @param voice Index of the preferred voice.

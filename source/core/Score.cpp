@@ -232,18 +232,77 @@ std::vector<int> shownVoices(const Score& score)
     return shown.empty() ? all : shown;
 }
 
+std::vector<int> stavesOf(const std::vector<VoiceEntry>& entries)
+{
+    std::vector<int> staves;
+    staves.reserve(entries.size());
+    for (const VoiceEntry& entry : entries)
+        staves.push_back(staves.empty() ? 0 : staves.back() + (entry.sharesStaff ? 0 : 1));
+    return staves;
+}
+
+void tidyStaves(std::vector<VoiceEntry>& entries)
+{
+    bool isFree = false; // whether the staff above has room
+    for (VoiceEntry& entry : entries)
+    {
+        entry.sharesStaff = entry.sharesStaff && isFree;
+        isFree = !entry.sharesStaff;
+    }
+}
+
+void tidyStaves(std::vector<Voice>& voices)
+{
+    std::vector<VoiceEntry> entries = entriesOf(voices);
+    tidyStaves(entries);
+    for (std::size_t v = 0; v < voices.size(); ++v)
+    {
+        voices[v].entry.sharesStaff = entries[v].sharesStaff;
+        if (entries[v].sharesStaff)
+            voices[v].clef = voices[v - 1].clef;
+    }
+}
+
+std::vector<VoiceEntry> entriesOf(const std::vector<Voice>& voices)
+{
+    std::vector<VoiceEntry> entries;
+    entries.reserve(voices.size());
+    for (const Voice& voice : voices)
+        entries.push_back(voice.entry);
+    return entries;
+}
+
+std::vector<VoiceEntry> rearranged(const std::vector<VoiceEntry>& entries,
+                                   const std::vector<int>& order)
+{
+    const std::vector<int> staves = stavesOf(entries);
+    std::vector<VoiceEntry> result;
+    int above = -1; // the staff that the previous voice was on
+    for (const int from : order)
+    {
+        const auto index = static_cast<std::size_t>(from);
+        result.push_back(entries[index]);
+        result.back().sharesStaff = staves[index] == above;
+        above = staves[index];
+    }
+    return result;
+}
+
 std::vector<Instrument> instrumentsOf(const std::vector<Voice>& voices)
 {
     const bool hasNames = std::any_of(voices.begin(), voices.end(),
                                       [](const Voice& voice) { return !voice.entry.name.empty(); });
-    if (!hasNames && voices.size() == 2)
-        return {{0, 1}};
+    const auto staves = std::count_if(voices.begin(), voices.end(), [](const Voice& voice) {
+        return !voice.entry.sharesStaff;
+    });
+    if (!hasNames && staves == 2)
+        return {{0, voices.size() - 1}};
     std::vector<Instrument> instruments;
     bool isBelowName = false;
     for (std::size_t v = 0; v < voices.size(); ++v)
     {
         const bool hasName = !voices[v].entry.name.empty();
-        if (isBelowName && !hasName)
+        if (v > 0 && (voices[v].entry.sharesStaff || (isBelowName && !hasName)))
             instruments.back().last = v;
         else
             instruments.push_back({v, v});
@@ -286,8 +345,15 @@ Score sheetOf(const Score& score)
     sheet.markTexts = score.markTexts;
     sheet.tempos = score.tempos;
     sheet.voices.clear();
+    int above = -1; // the previous voice that is shown
     for (const int v : shownVoices(score))
+    {
         sheet.voices.push_back(score.voices[v]);
+        // Without the one above, it has the staff for itself.
+        VoiceEntry& entry = sheet.voices.back().entry;
+        entry.sharesStaff = entry.sharesStaff && above == v - 1;
+        above = v;
+    }
     if (const std::string name = sheetName(score); !name.empty())
         sheet.heading.subtitle += (sheet.heading.subtitle.empty() ? "" : "\n") + name;
     return sheet;
@@ -416,6 +482,96 @@ std::vector<NoteValue> writtenValues(const Score& score, int start, NoteValue va
     return values;
 }
 
+namespace
+{
+/// @brief Divides a bar between two voices that share a staff.
+/// @param score   The score.
+/// @param measure The bar with its symbols in order, which is changed.
+/// @param lower   Index of the lower voice. The upper one is before it.
+void divideStaff(const Score& score, Measure& measure, int lower)
+{
+    std::vector<Part*> parts[2]; // of the upper and the lower voice
+    for (Part& part : measure.parts)
+        if (part.voice == lower || part.voice == lower - 1)
+            parts[part.voice == lower ? 1 : 0].push_back(&part);
+    if (parts[0].empty() || parts[1].empty())
+        return;
+
+    const auto eventOf = [&](const Part* part) -> const Event& {
+        return score.voices[static_cast<std::size_t>(part->voice)].events[part->event];
+    };
+    const auto isSilent = [&](const std::vector<Part*>& voice) {
+        return std::all_of(voice.begin(), voice.end(), [&](const Part* part) {
+            const Event& event = eventOf(part);
+            return event.isRest() && !event.hasFermata && event.text.empty()
+                   && event.dynamic == Dynamic::None && event.hairpin == Hairpin::None;
+        });
+    };
+    const auto set = [](const std::vector<Part*>& voice, Side side, bool isHidden) {
+        for (Part* part : voice)
+        {
+            part->side = side;
+            part->isHidden = isHidden;
+        }
+    };
+    const bool upperIsSilent = isSilent(parts[0]);
+    const bool lowerIsSilent = isSilent(parts[1]);
+    if (score.voices[static_cast<std::size_t>(lower)].entry.name.empty()
+        && (upperIsSilent || lowerIsSilent))
+    {
+        // One player does not need the rests of a voice that is not there.
+        if (upperIsSilent && lowerIsSilent)
+            set(parts[1], Side::Alone, true);
+        else if (lowerIsSilent)
+            set(parts[1], Side::Lower, true);
+        else
+            set(parts[0], Side::Upper, true);
+        return;
+    }
+
+    set(parts[0], Side::Upper, false);
+    set(parts[1], Side::Lower, false);
+    for (Part* upper : parts[0])
+        for (Part* part : parts[1])
+            if (upper->tick == part->tick && upper->value == part->value
+                && eventOf(upper).isRest() && eventOf(part).isRest())
+            {
+                upper->side = part->side = Side::Alone;
+                part->isHidden = true;
+            }
+}
+
+/// @brief Adds the accidentals that are needed because of the other voice on the same staff.
+///
+/// Those of a voice by itself are there already. They are repeated in the other voice.
+/// @param score   The score.
+/// @param measure The bar with its symbols in order, which is changed.
+/// @param lower   Index of the lower voice. The upper one is before it.
+void addSharedAccidentals(const Score& score, Measure& measure, int lower)
+{
+    std::map<int, int> alterations; // on the staff, by step
+    for (Part& part : measure.parts)
+    {
+        if ((part.voice != lower && part.voice != lower - 1) || part.continuation)
+            continue;
+        const std::vector<Event>& events =
+            score.voices[static_cast<std::size_t>(part.voice)].events;
+        const std::vector<Pitch>& pitches = events[part.event].pitches;
+        for (std::size_t p = 0; p < pitches.size(); ++p)
+        {
+            const Pitch& pitch = pitches[p];
+            if (isTiedFromPrevious(events, part.event, pitch))
+                continue;
+            int& current = alterations.try_emplace(pitch.step, score.key.alterOf(pitch.step))
+                               .first->second;
+            if (current != pitch.alter)
+                part.accidentals[p] = pitch.alter;
+            current = pitch.alter;
+        }
+    }
+}
+} // namespace
+
 std::vector<Measure> buildMeasures(const Score& score)
 {
     const Measure empty{{}, std::vector<int>(score.voices.size())};
@@ -489,6 +645,13 @@ std::vector<Measure> buildMeasures(const Score& score)
     for (Measure& measure : measures)
         std::stable_sort(measure.parts.begin(), measure.parts.end(),
                          [](const Part& a, const Part& b) { return a.tick < b.tick; });
+    for (std::size_t voice = 1; voice < score.voices.size(); ++voice)
+        if (score.voices[voice].entry.sharesStaff)
+            for (Measure& measure : measures)
+            {
+                divideStaff(score, measure, static_cast<int>(voice));
+                addSharedAccidentals(score, measure, static_cast<int>(voice));
+            }
     return measures;
 }
 

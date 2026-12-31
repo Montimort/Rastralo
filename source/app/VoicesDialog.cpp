@@ -11,10 +11,11 @@
 #include <wx/textctrl.h>
 
 #include <algorithm>
+#include <numeric>
 
 namespace
 {
-constexpr int kColumns = 7; ///< Show, name, volume, percent, up, down and remove.
+constexpr int kColumns = 8; ///< Show, name, staff, volume, percent, up, down and remove.
 } // namespace
 
 VoicesDialog::VoicesDialog(wxWindow* parent, const std::vector<Voice>& voices, int current)
@@ -96,6 +97,10 @@ void VoicesDialog::addRow(std::size_t row)
                                  wxDefaultPosition, FromDIP(wxSize(260, -1)));
     if (row == 0)
         field->SetHint("For example Violin I");
+    auto* shares = new wxCheckBox(m_list, wxID_ANY, "On staff above");
+    shares->SetToolTip("Write this voice on the same staff as the one above it");
+    shares->SetValue(entry.sharesStaff);
+    shares->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent&) { updateStaves(); });
     auto* volume = new wxSlider(m_list, wxID_ANY, entry.volume, 0, kFullVolume, wxDefaultPosition,
                                 FromDIP(wxSize(120, -1)));
     volume->SetToolTip("Volume of the voice when the score is played");
@@ -122,33 +127,44 @@ void VoicesDialog::addRow(std::size_t row)
     auto* up = smallButton(wxART_GO_UP, "Move this voice up", row > 0);
     up->Bind(wxEVT_BUTTON, [this, row](wxCommandEvent&) {
         later([this, row] {
-            std::swap(m_plan[row], m_plan[row - 1]);
+            std::vector<int> order(m_plan.size());
+            std::iota(order.begin(), order.end(), 0);
+            std::swap(order[row], order[row - 1]);
+            rearrange(order);
             return static_cast<int>(row) - 1;
         });
     });
     auto* down = smallButton(wxART_GO_DOWN, "Move this voice down", row + 1 < m_plan.size());
     down->Bind(wxEVT_BUTTON, [this, row](wxCommandEvent&) {
         later([this, row] {
-            std::swap(m_plan[row], m_plan[row + 1]);
+            std::vector<int> order(m_plan.size());
+            std::iota(order.begin(), order.end(), 0);
+            std::swap(order[row], order[row + 1]);
+            rearrange(order);
             return static_cast<int>(row) + 1;
         });
     });
     auto* remove = smallButton(wxART_MINUS, "Remove this voice and its notes", !isOnly);
     remove->Bind(wxEVT_BUTTON, [this, row](wxCommandEvent&) {
         later([this, row] {
-            m_plan.erase(m_plan.begin() + static_cast<std::ptrdiff_t>(row));
+            std::vector<int> order(m_plan.size());
+            std::iota(order.begin(), order.end(), 0);
+            order.erase(order.begin() + static_cast<std::ptrdiff_t>(row));
+            rearrange(order);
             return std::min(static_cast<int>(row), static_cast<int>(m_plan.size()) - 1);
         });
     });
 
     m_grid->Add(box, 0, wxALIGN_CENTRE_VERTICAL);
     m_grid->Add(field, 0, wxEXPAND);
+    m_grid->Add(shares, 0, wxALIGN_CENTRE_VERTICAL);
     m_grid->Add(volume, 0, wxALIGN_CENTRE_VERTICAL);
     m_grid->Add(percent, 0, wxALIGN_CENTRE_VERTICAL);
     for (wxBitmapButton* button : {up, down, remove})
         m_grid->Add(button, 0, wxALIGN_CENTRE_VERTICAL);
 
     m_boxes.push_back(box);
+    m_shares.push_back(shares);
     m_fields.push_back(field);
     m_volumes.push_back(volume);
 }
@@ -157,10 +173,12 @@ void VoicesDialog::fill(int focused)
 {
     m_grid->Clear(true); // also deletes the controls of the rows
     m_boxes.clear();
+    m_shares.clear();
     m_fields.clear();
     m_volumes.clear();
     for (std::size_t row = 0; row < m_plan.size(); ++row)
         addRow(row);
+    updateStaves();
 
     m_list->FitInside();
     m_list->Layout();
@@ -183,6 +201,32 @@ void VoicesDialog::fill(int focused)
     });
 }
 
+void VoicesDialog::updateStaves()
+{
+    bool isFree = false; // whether the staff above has room
+    for (wxCheckBox* box : m_shares)
+    {
+        box->Enable(isFree);
+        if (!isFree)
+            box->SetValue(false);
+        isFree = !box->GetValue();
+    }
+}
+
+void VoicesDialog::rearrange(const std::vector<int>& order)
+{
+    std::vector<VoiceEntry> entries;
+    entries.reserve(m_plan.size());
+    for (const Editor::VoicePlan& voice : m_plan)
+        entries.push_back(voice.entry);
+    entries = rearranged(entries, order);
+    std::vector<Editor::VoicePlan> plan;
+    plan.reserve(order.size());
+    for (std::size_t row = 0; row < order.size(); ++row)
+        plan.push_back({m_plan[static_cast<std::size_t>(order[row])].from, entries[row]});
+    m_plan = std::move(plan);
+}
+
 void VoicesDialog::later(const std::function<int()>& change)
 {
     // The button that was clicked is one of the controls that fill() deletes, so it has to
@@ -199,7 +243,8 @@ void VoicesDialog::collect()
 {
     for (std::size_t v = 0; v < m_plan.size() && v < m_fields.size(); ++v)
         m_plan[v].entry = {m_fields[v]->GetValue().Trim(true).Trim(false).utf8_string(),
-                           m_boxes[v]->GetValue(), m_volumes[v]->GetValue()};
+                           m_boxes[v]->GetValue(), m_volumes[v]->GetValue(),
+                           m_shares[v]->GetValue()};
 }
 
 std::vector<Editor::VoicePlan> VoicesDialog::plan()

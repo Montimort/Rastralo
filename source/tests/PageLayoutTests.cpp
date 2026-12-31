@@ -7,6 +7,7 @@
 #include <gtest/gtest.h>
 
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -805,4 +806,75 @@ TEST(PageLayoutTest, MomentsOfPlayback)
         last = *moment;
     }
     EXPECT_FALSE(PageLayout{Score{}}.music().momentAt(-1));
+}
+
+/// @brief Arranges two voices on one staff.
+/// @param upper Events of the upper voice.
+/// @param lower Events of the lower voice.
+/// @return The layout.
+static ScoreLayout sharedLayout(const std::vector<Event>& upper, const std::vector<Event>& lower)
+{
+    Score score;
+    score.voices = {{Clef::Treble, upper}, {Clef::Treble, lower}};
+    score.voices[1].entry.sharesStaff = true;
+    return {score, 1000, ScoreLayout::Purpose::Print};
+}
+
+TEST(SharedStaffLayoutTest, StemsAndHeads)
+{
+    const auto note = [](int step, int denominator = 4) {
+        return Event{{Pitch{step, 0}}, {denominator, false}};
+    };
+    const auto firstTwo = [&](const Event& upper, const Event& lower) {
+        const ScoreLayout layout = sharedLayout({upper}, {lower});
+        const auto& parts = layout.systems()[0].parts;
+        return std::pair(parts[0], parts[1]);
+    };
+    // Far apart: the stems differ, whatever the pitches are.
+    auto [upper, lower] = firstTwo(note(38), note(32));
+    EXPECT_TRUE(upper.stemUp);
+    EXPECT_FALSE(lower.stemUp);
+    EXPECT_DOUBLE_EQ(upper.x, lower.x);
+    // A second, and crossing voices
+    std::tie(upper, lower) = firstTwo(note(33), note(32));
+    EXPECT_GT(lower.x, upper.x + ScoreLayout::kSpace);
+    std::tie(upper, lower) = firstTwo(note(30), note(34));
+    EXPECT_GT(lower.x, upper.x + ScoreLayout::kSpace);
+    // The same note shares its head, unless one is open and the other one filled.
+    std::tie(upper, lower) = firstTwo(note(33), note(33, 8));
+    EXPECT_DOUBLE_EQ(upper.x, lower.x);
+    EXPECT_TRUE(lower.sharesHead);
+    std::tie(upper, lower) = firstTwo(note(33, 2), note(33));
+    EXPECT_GT(lower.x, upper.x + ScoreLayout::kSpace);
+    // Rests keep clear of the other voice.
+    std::tie(upper, lower) = firstTwo(note(40), Event{{}, {4, false}});
+    EXPECT_TRUE(lower.part.isHidden);
+    EXPECT_LT(lower.restShift, 0);
+    const ScoreLayout layout =
+        sharedLayout({Event{{}, {4, false}}, note(38)}, {note(38), note(30)});
+    EXPECT_GE(layout.systems()[0].parts[0].restShift, 8);
+}
+
+TEST(SharedStaffLayoutTest, OneStaff)
+{
+    const auto note = [](int step, int denominator) {
+        return Event{{Pitch{step, 0}}, {denominator, false}};
+    };
+    const ScoreLayout layout =
+        sharedLayout({note(37, 2), note(36, 2)}, {note(30, 4), note(30, 4), note(29, 2)});
+    const ScoreLayout::System& system = layout.systems()[0];
+    ASSERT_EQ(system.staffBottoms.size(), 2u);
+    EXPECT_DOUBLE_EQ(system.staffBottoms[0], system.staffBottoms[1]);
+    EXPECT_FALSE(layout.startsStaff(1));
+
+    // A click on a note finds its voice; elsewhere the preferred one stays.
+    const ScoreLayout::PlacedPart& high = system.parts[0];
+    const ScoreLayout::PlacedPart& low = system.parts[1];
+    for (const int preferred : {0, 1})
+    {
+        EXPECT_EQ(layout.voiceAt(system, 0, {high.x, layout.yOf(system, 0, 37)}, preferred), 0);
+        EXPECT_EQ(layout.voiceAt(system, 0, {low.x, layout.yOf(system, 1, 30)}, preferred), 1);
+        EXPECT_EQ(layout.voiceAt(system, 0, {system.right - 1, system.staffBottoms[0]}, preferred),
+                  preferred);
+    }
 }

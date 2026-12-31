@@ -37,6 +37,7 @@
   <li><object type="text/sitemap"><param name="Name" value="Title and text"><param name="Local" value="pages.html#title-and-other-text"></object>
   <li><object type="text/sitemap"><param name="Name" value="Transpose"><param name="Local" value="keys.html#transposing"></object>
   <li><object type="text/sitemap"><param name="Name" value="Triplet"><param name="Local" value="notes.html#triplets"></object>
+  <li><object type="text/sitemap"><param name="Name" value="Two voices on one staff"><param name="Local" value="voices.html#two-voices-on-one-staff"></object>
   <li><object type="text/sitemap"><param name="Name" value="Upbeat"><param name="Local" value="keys.html#upbeats"></object>
   <li><object type="text/sitemap"><param name="Name" value="Volume"><param name="Local" value="voices.html#volumes"></object>
   <li><object type="text/sitemap"><param name="Name" value="Zoom"><param name="Local" value="pages.html#pages-and-zoom"></object>

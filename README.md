@@ -58,7 +58,7 @@ list of installed apps in the Windows settings. Its name there contains the vers
 - Select, change, copy and paste notes, also in several voices at once
 - Hear notes as you enter or select them, and play the score from the start or from
   any note, with its tempo and loudness markings and jumps; the sheet shows what is being played
-- Up to 64 voices with names, each on its own staff with a treble or bass clef
+- Up to 64 voices with names, one or two on each staff, with a treble or bass clef
 - Brackets around the instruments, braces for a piano, and bar numbers at every line
 - Show, print and play only some of the voices, for example a sheet for the violins
 - A volume for each voice, for example to hear one above the others
@@ -98,7 +98,6 @@ These are not possible yet:
 
 - Changes of the time signature, key signature or clef within a piece
 - Time signatures other than 4/4, 3/4, 2/4 and 6/8
-- Two voices on one staff
 - Lyrics, chord symbols, grace notes, and articulations such as staccato
 - Alto and tenor clefs, and transposing instruments
 - Playing with other sounds than the piano

@@ -543,7 +543,9 @@ TEST(MusicXmlTest, ForeignFile)
     EXPECT_EQ(voices[2].clef, Clef::Bass);
     EXPECT_EQ(buildMeasures(result.score).size(), 3u);
     EXPECT_EQ(result.score.key, KeySignature{1});
-    EXPECT_EQ(result.warnings.size(), 1u); // shared staff
+    EXPECT_TRUE(result.warnings.empty());
+    EXPECT_TRUE(voices[1].entry.sharesStaff);
+    EXPECT_FALSE(voices[2].entry.sharesStaff);
 }
 
 TEST(MusicXmlTest, KeySignature)
@@ -1052,4 +1054,52 @@ TEST(MusicXmlTest, Triplets)
               Values(6, sixteenth));
     // An incomplete one is rounded like other rhythms.
     EXPECT_EQ(valuesOf(note("C4", 2, eighth3) + note("D4", 4), 6, 1).size(), 2u);
+}
+
+TEST(MusicXmlTest, SharedStaff)
+{
+    const auto note = [](int step, int denominator) {
+        return Event{{Pitch{step, 0}}, {denominator, false}};
+    };
+    Score score;
+    score.voices.resize(4);
+    score.voices[0].entry.name = "Soprano";
+    score.voices[1].entry = {"Alto & <more>", false, 40, true};
+    score.voices[3].entry.sharesStaff = true; // stays empty
+    score.voices[0].events = {note(35, 2), note(36, 2), note(35, 1)};
+    score.voices[1].events = {note(30, 4), note(31, 4), note(29, 4), note(28, 4), note(30, 2)};
+    score.voices[2].events = {note(33, 1)};
+    // Markings of both at the same time
+    for (int v = 0; v < 2; ++v)
+    {
+        std::vector<Event>& events = score.voices[v].events;
+        events[0].dynamic = v == 0 ? Dynamic::F : Dynamic::P;
+        events[0].text = v == 0 ? "high" : "low";
+        events[0].hairpin = events[1].hairpin =
+            v == 0 ? Hairpin::Crescendo : Hairpin::Diminuendo;
+        addSlur(events, {0, 2});
+    }
+    TempFile file;
+    ASSERT_TRUE(musicxml::save(score, file.path));
+    auto result = musicxml::load(file.path);
+    EXPECT_TRUE(result.warnings.empty());
+    EXPECT_TRUE(sameVoices(score, result.score));
+
+    // A voice that only rests is kept, too.
+    score.voices[3].events = {Event{{}, {1, false}}};
+    ASSERT_TRUE(musicxml::save(score, file.path));
+    EXPECT_TRUE(sameVoices(score, musicxml::load(file.path).score));
+}
+
+TEST(MusicXmlTest, ManyVoicesOnAStaff)
+{
+    std::string notes;
+    for (const char* voice : {"1", "2", "3"})
+        notes += note("C4", 4, std::string("<voice>") + voice + "</voice>")
+                 + "<backup><duration>4</duration></backup>";
+    const auto result = loadText(document("<part id='P1'><measure>" + notes + "</measure></part>"));
+    ASSERT_EQ(result.score.voices.size(), 3u);
+    EXPECT_TRUE(result.score.voices[1].entry.sharesStaff);
+    EXPECT_FALSE(result.score.voices[2].entry.sharesStaff);
+    EXPECT_EQ(result.warnings.size(), 1u);
 }

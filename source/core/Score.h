@@ -368,23 +368,52 @@ struct VoiceEntry
     std::string name;    ///< Written before the staff, in UTF-8; may be empty.
     bool isShown = true; ///< Whether the voice is on the sheet, or hidden.
     int volume = kFullVolume; ///< How loud it is played, from 0 to #kFullVolume.
+    bool sharesStaff = false; ///< Whether it is on the staff of the voice above; see tidyStaves().
 
     /// @brief Compares two entries.
     /// @param o The other entry.
     /// @return True if both are equal.
     bool operator==(const VoiceEntry& o) const
     {
-        return name == o.name && isShown == o.isShown && volume == o.volume;
+        return name == o.name && isShown == o.isShown && volume == o.volume
+               && sharesStaff == o.sharesStaff;
     }
 };
 
-/// @brief An independent rhythmic line, written on its own staff.
+/// @brief An independent rhythmic line, on a staff of its own or together with another one.
 struct Voice
 {
-    Clef clef = Clef::Treble;  ///< The clef of the staff.
+    Clef clef = Clef::Treble;  ///< The clef of the staff, the same for all voices on it.
     std::vector<Event> events; ///< Notes and rests, one after the other.
     VoiceEntry entry{};        ///< Its name, its volume and whether it is shown.
 };
+
+/// @brief Finds the staves of the voices.
+/// @param entries The entries of all voices.
+/// @return The index of the staff for each voice, counted from the top.
+std::vector<int> stavesOf(const std::vector<VoiceEntry>& entries);
+
+/// @brief Ends the sharing of a staff where it is not possible.
+///
+/// A staff has room for two voices, and nothing is above the first one.
+/// @param entries The entries of all voices.
+void tidyStaves(std::vector<VoiceEntry>& entries);
+
+/// @brief The same for whole voices. Those that share a staff also get the clef of the upper one.
+/// @param voices All voices.
+void tidyStaves(std::vector<Voice>& voices);
+
+/// @brief Collects what is known about the voices besides their notes.
+/// @param voices All voices.
+/// @return One entry for each voice.
+std::vector<VoiceEntry> entriesOf(const std::vector<Voice>& voices);
+
+/// @brief Moves or removes voices. Two of them only share a staff afterwards if they did before.
+/// @param entries The entries of all voices.
+/// @param order   For each voice afterwards, its index so far.
+/// @return The entries in their new order.
+std::vector<VoiceEntry> rearranged(const std::vector<VoiceEntry>& entries,
+                                   const std::vector<int>& order);
 
 /// @brief The size of the paper in tenths of a millimetre, A4 by default.
 struct PaperSize
@@ -533,7 +562,8 @@ struct Instrument
 /// @brief Finds out which voices belong to the same instrument.
 ///
 /// A voice without a name belongs to the one with a name above it. If no voice has a name, two
-/// voices are taken for a piano, and more for different instruments.
+/// staves are taken for a piano, and more for different instruments. Voices that share a staff
+/// always belong together.
 /// @param voices All voices of the score, including hidden ones.
 /// @return The instruments from top to bottom.
 std::vector<Instrument> instrumentsOf(const std::vector<Voice>& voices);
@@ -557,6 +587,14 @@ Score sheetOf(const Score& score);
 /// @return The lengths of the symbols, which are tied if it is a note.
 std::vector<NoteValue> writtenValues(const Score& score, int start, NoteValue value);
 
+/// @brief Tells how a symbol gets along with the other voice on its staff.
+enum class Side
+{
+    Alone, ///< It is written as if there were no other voice.
+    Upper, ///< Its stem goes up, and rests are higher than usual.
+    Lower  ///< Its stem goes down, and rests are lower than usual.
+};
+
 /// @brief One written symbol. An event crossing a barline becomes several tied parts.
 struct Part
 {
@@ -569,6 +607,11 @@ struct Part
     bool tiedToNext = false;   ///< Joined to the next part of its event by a tie.
     Triplet triplet{};         ///< The triplet it belongs to, if NoteValue::triplet is set.
     std::vector<std::optional<int>> accidentals; ///< Alteration to print, if any, by pitch.
+    Side side = Side::Alone; ///< Whether it makes room for the other voice on its staff.
+
+    /// @brief Whether it is a rest that is not printed, as the other voice on the staff already
+    ///        shows enough. If its side is not Side::Alone, there is a free place to hint at it.
+    bool isHidden = false;
 };
 
 /// @brief One measure with the symbols of all voices.
@@ -586,6 +629,10 @@ struct Measure
 std::vector<std::vector<std::size_t>> beamGroups(const Score& score, const Measure& measure);
 
 /// @brief Distributes all voices over measures.
+///
+/// Where two voices share a staff, a bar is divided between them if both have notes in it. The
+/// rests of a voice that is silent for the whole bar are hidden, unless it has a name of its own:
+/// then someone else sings or plays it, and has to know. Rests in common are written once.
 /// @param score The score.
 /// @return The measures. The last one has free space in every voice.
 std::vector<Measure> buildMeasures(const Score& score);
