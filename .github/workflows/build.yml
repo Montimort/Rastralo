@@ -118,11 +118,20 @@ jobs:
           mv ../SHA256SUMS.txt .
           cd ..
 
-          # The part of the list of changes below the heading of this version, "0.1.0 beta"
-          awk -v heading="## ${version/-/ }" \
-            '/^## / { found = ($0 == heading); next } found' CHANGELOG.md > notes.md
+          # The part of the list of changes below the heading of this version. That may be written
+          # like the tag or as "0.1.0 beta", with small or capital letters.
+          awk -v version="$version" '
+            function plain(text) {
+              text = tolower(text)
+              gsub(/-/, " ", text)
+              sub(/^v/, "", text)
+              sub(/[ \t\r]+$/, "", text)
+              return text
+            }
+            /^## / { found = (plain(substr($0, 4)) == plain(version)); next }
+            found' CHANGELOG.md > notes.md
           if ! grep -q '[^[:space:]]' notes.md; then
-            echo "::error::CHANGELOG.md has nothing about ${version/-/ }"
+            echo "::error::CHANGELOG.md has no heading \"## $GITHUB_REF_NAME\", or nothing below it"
             exit 1
           fi
 
