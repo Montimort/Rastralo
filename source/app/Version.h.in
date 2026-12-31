@@ -1,0 +1,4 @@
+#pragma once
+
+/// @brief The version as the user sees it.
+constexpr const char kVersion[] = "@RASTRALO_VERSION_TEXT@";

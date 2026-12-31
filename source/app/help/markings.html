@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<title>Markings above and below the notes</title>
+</head>
+<body bgcolor="#FFFFFF" text="#000000" link="#0B57A4">
+<h1>Markings above and below the notes</h1>
+
+<h2><a name="loudness"></a>Loudness</h2>
+
+<p>The buttons under <b>Loudness</b> (Markings tab) set how loud the music is from the selected or
+just entered note on. Click the same button again to remove the marking.</p>
+
+<p><b>Louder</b> and <b>Softer</b> write a crescendo or decrescendo for the selected notes.</p>
+
+<h2><a name="tempo"></a>Tempo</h2>
+
+<p>Tick <b>Tempo mark here</b> (Score tab) to write a tempo above the selected note, or where the
+cursor waits. The slider next to it sets the number of quarter notes per minute, from 20 to 300. It
+applies to all voices up to the next tempo mark. Without any mark, the tempo is 100.</p>
+
+<h2><a name="ties-and-slurs"></a>Ties and slurs</h2>
+
+<p><b>Tie</b> (Markings tab, or <code>Ctrl</code>+<code>L</code>) joins selected notes of the same
+pitch that follow each other, so that they sound as one. A single note is tied to the next one, or
+else to the previous one; so right after entering a note twice, <code>Ctrl</code>+<code>L</code>
+ties both. Of chords, all notes that both have in common are tied. A tie disappears if one of its
+notes gets another pitch, moves away or is deleted. If both move up or down together, it stays.</p>
+
+<p><b>Slur</b> (or <code>Ctrl</code>+<code>B</code>) leads from the first to the last selected note,
+in each voice. With a single note, it removes the slur over it, or adds one to the next note. A slur
+can start where another one ends, but they cannot overlap; a new one replaces those in its way.
+Notes under a slur are played without a gap.</p>
+
+<h2><a name="fermatas-and-text"></a>Fermatas and text</h2>
+
+<p><b>Fermata</b> (Markings tab, or <code>Ctrl</code>+<code>F</code>) holds the selected notes or
+rests about twice as long. When playing, all voices wait for it and stay together.</p>
+
+<p><b>Text</b> (Markings tab) writes above the selected note or rest. A segno, a coda or a jump can
+have text, too: click the sign to select it. Double-click a sign, a fermata or a text to change the
+text; empty it to remove it. <code>Delete</code> removes a selected sign.</p>
+
+<p>Text belongs to its note, rest or sign, and goes away with it. A note that turns into a rest
+keeps its text and fermata, and so does a rest that is replaced by a note.</p>
+
+<h2><a name="repeats"></a>Repeats</h2>
+
+<p><b>Repeat from</b> and <b>Repeat to</b> (Markings tab) put a repeat sign at the start or the end
+of the bar with the selected or just entered note. The bars in between are played twice. Without a
+start, the music goes back to the end of the previous repeat, or else to the beginning. After "D.S.
+al Coda" or "D.C. al Coda", repeats are not played again until the coda.</p>
+
+<p>Click a repeat sign to select it, and press <code>Delete</code> to remove it, or use its button
+again. The signs apply to all voices. <b>Jumps</b> (Sound tab) switches repeats off for playing,
+too.</p>
+
+<p><b>1st ending</b> and <b>2nd ending</b> put a bracket above the bars with selected notes, or
+above the current bar. Put <b>Repeat to</b> at the last bar of the first ending, and the second
+ending right behind it. The second time, and after "D.S. al Coda" or "D.C. al Coda", the first
+ending is left out. Click a bracket to select it, and press <code>Delete</code> to remove it; the
+button takes single bars out of it again.</p>
+
+<p>Bars are repeated once. Further endings, or more repetitions, are left out when opening a file
+that has them, and Rastralo tells you so.</p>
+
+<h2><a name="jumps"></a>Jumps</h2>
+
+<p>These signs are under <b>Repeats and jumps</b> (Markings tab), and belong to the bar with the
+selected or just entered note:</p>
+
+<ul>
+  <li><b>Segno</b> marks the start of the bar that "D.S." jumps back to.</li>
+  <li><b>Coda</b> marks the start of the bar that "To Coda" jumps to.</li>
+  <li><b>To Coda</b> goes to the coda at the end of its bar, but only when repeating.</li>
+  <li><b>D.S. al Coda</b> repeats from the segno at the end of its bar, and then goes to the
+  coda.</li>
+  <li><b>D.C. al Coda</b> does the same from the beginning.</li>
+</ul>
+</body>
+</html>

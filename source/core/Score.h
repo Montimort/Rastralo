@@ -1,0 +1,591 @@
+#pragma once
+
+#include <cstddef>
+#include <map>
+#include <optional>
+#include <set>
+#include <string>
+#include <vector>
+
+/// @file
+/// @brief The data model: a score with its voices, notes and markings.
+///
+/// Durations are counted in ticks. A quarter note is 48 ticks, which can be divided by three
+/// for triplets.
+
+/// @brief Number of ticks of a whole note.
+constexpr int kTicksPerWhole = 192;
+
+/// @brief The largest number of voices in a score.
+constexpr int kMaxVoices = 64;
+
+/// @brief The pitch of a note, including how it is written.
+struct Pitch
+{
+    int step = 28; ///< Diatonic position: octave * 7 + letter (C = 0), so C4 = 28.
+    int alter = 0; ///< -1 flat, 0 natural, +1 sharp.
+
+    /// @brief Finds the key of the piano.
+    /// @return MIDI number, 60 for C4.
+    int midi() const;
+
+    /// @brief Finds how to write a key of the piano.
+    /// @param midi        MIDI number of the key.
+    /// @param preferFlats Whether to write black keys as flats instead of sharps.
+    /// @return The pitch.
+    static Pitch fromMidi(int midi, bool preferFlats);
+
+    /// @brief Names the pitch.
+    /// @return Letter, accidental and octave in UTF-8, such as "E5" or "F♯4".
+    std::string name() const;
+
+    /// @brief Compares how two pitches are written.
+    /// @param o The other pitch.
+    /// @return True if equal; C sharp and D flat are not.
+    bool operator==(const Pitch& o) const { return step == o.step && alter == o.alter; }
+};
+
+/// @brief The sharps or flats that apply to a whole score, such as the two sharps of D major.
+struct KeySignature
+{
+    static constexpr int kMax = 7; ///< The largest number of sharps or flats.
+
+    int fifths = 0; ///< Number of sharps, or of flats if negative; at most #kMax.
+
+    /// @brief Finds how a note without an accidental is altered.
+    /// @param step Its diatonic position, see Pitch::step.
+    /// @return -1 flat, 0 natural, +1 sharp.
+    int alterOf(int step) const;
+
+    /// @brief Finds how to write a key of the piano.
+    ///
+    /// Notes of the key signature are written without an accidental.
+    /// @param midi        MIDI number of the key.
+    /// @param preferFlats Whether to write other black keys as flats instead of sharps.
+    /// @return The pitch.
+    Pitch spell(int midi, bool preferFlats) const;
+
+    /// @brief Finds the distance to another key.
+    /// @param o The other key signature.
+    /// @return Semitones to move notes up, from 0 to 11. To move them down, it is 12 less.
+    int semitonesUpTo(const KeySignature& o) const;
+
+    /// @brief Compares two key signatures.
+    /// @param o The other key signature.
+    /// @return True if equal.
+    bool operator==(const KeySignature& o) const { return fifths == o.fifths; }
+};
+
+/// @brief The written length of a note or rest.
+struct NoteValue
+{
+    int denominator = 4; ///< 1 = whole, 2 = half, 4 = quarter, ... 32.
+    bool dotted = false; ///< Makes it half as long again.
+    /// @brief Denominator of the three equal parts of its triplet, or 0 if it is in none. It then
+    ///        takes two thirds of its usual time; see Triplet.
+    int triplet = 0;
+
+    /// @brief Calculates the length.
+    /// @return Length in ticks.
+    int ticks() const;
+
+    /// @brief Compares two values.
+    /// @param o The other value.
+    /// @return True if equal.
+    bool operator==(const NoteValue& o) const
+    {
+        return denominator == o.denominator && dotted == o.dotted && triplet == o.triplet;
+    }
+};
+
+/// @brief Finds the longest value that fits into a time span.
+/// @param ticks   Length of the span; at least 3, or 1 within a triplet.
+/// @param triplet The triplet that the value belongs to, as in NoteValue::triplet.
+/// @return The longest value of at most this many ticks.
+NoteValue largestValueWithin(int ticks, int triplet = 0);
+
+constexpr int kLongestTriplet = 2;   ///< Triplets have half notes at most as their three parts.
+constexpr int kShortestTriplet = 32; ///< Triplets have 32nds at least as their three parts.
+
+/// @brief Calculates the length of a whole triplet.
+/// @param unit Denominator of its three equal parts, which take the time of two.
+/// @return Length in ticks.
+constexpr int tripletTicks(int unit)
+{
+    return 2 * kTicksPerWhole / unit;
+}
+
+/// @brief Loudness, written below the staff.
+enum class Dynamic
+{
+    None, ///< No marking.
+    PPP,  ///< Extremely soft (pianississimo).
+    PP,   ///< Very soft (pianissimo).
+    P,    ///< Soft (piano).
+    MP,   ///< Moderately soft (mezzo-piano).
+    MF,   ///< Moderately loud (mezzo-forte).
+    F,    ///< Loud (forte).
+    FF,   ///< Very loud (fortissimo).
+    FFF,  ///< Extremely loud (fortississimo).
+    FP,   ///< Loud, then immediately soft (fortepiano).
+    SFZ   ///< A sudden accent (sforzando).
+};
+
+/// @brief All loudness markings, without Dynamic::None.
+constexpr Dynamic kDynamics[] = {Dynamic::PPP, Dynamic::PP, Dynamic::P,   Dynamic::MP,
+                                 Dynamic::MF,  Dynamic::F,  Dynamic::FF,  Dynamic::FFF,
+                                 Dynamic::FP,  Dynamic::SFZ};
+
+/// @brief Tells how a loudness marking is written.
+/// @param dynamic The marking.
+/// @return Its text, e.g. "mf".
+const char* dynamicName(Dynamic dynamic);
+
+/// @brief Getting louder or softer. Consecutive events with the same value share a hairpin.
+enum class Hairpin
+{
+    None,      ///< No change.
+    Crescendo, ///< Getting louder.
+    Diminuendo ///< Getting softer.
+};
+
+/// @brief Signs of a bar for playing it again or going on elsewhere.
+///
+/// Segno, coda and the start of a repeat stand at its start, the others at its end. Repeats are
+/// drawn as barlines, the others above the bar. Endings have a sign in each of their bars, which
+/// share a bracket.
+enum class Mark
+{
+    Segno,          ///< Where "D.S." jumps back to.
+    Coda,           ///< Where the ending starts.
+    ToCoda,         ///< Jumps to the coda, once "D.S." or "D.C." has been followed.
+    DalSegnoAlCoda, ///< "D.S. al Coda": jumps back to the segno.
+    DaCapoAlCoda,   ///< "D.C. al Coda": jumps back to the beginning.
+    RepeatStart,    ///< Where the end of a repeat jumps back to.
+    RepeatEnd,      ///< Plays the bars from the start of the repeat a second time.
+    FirstEnding,    ///< The bar is only played the first time; see endingsOf().
+    SecondEnding    ///< The bar is played the second time, instead of the first ending.
+};
+
+/// @brief The signs above the bars that can have text.
+constexpr Mark kMarks[] = {Mark::Segno, Mark::Coda, Mark::ToCoda, Mark::DalSegnoAlCoda,
+                           Mark::DaCapoAlCoda};
+
+/// @brief The signs that are barlines.
+constexpr Mark kRepeats[] = {Mark::RepeatStart, Mark::RepeatEnd};
+
+/// @brief Tells repeats from the signs above the bars.
+/// @param mark The sign.
+/// @return True if it is a barline.
+constexpr bool isRepeat(Mark mark)
+{
+    return mark == Mark::RepeatStart || mark == Mark::RepeatEnd;
+}
+
+/// @brief The signs for bars that depend on how often a repeat was played.
+constexpr Mark kEndings[] = {Mark::FirstEnding, Mark::SecondEnding};
+
+/// @brief Tells endings from other signs.
+/// @param mark The sign.
+/// @return True if it belongs to a whole bar, below a bracket.
+constexpr bool isEnding(Mark mark)
+{
+    return mark == Mark::FirstEnding || mark == Mark::SecondEnding;
+}
+
+/// @brief Tells where in its bar a sign stands.
+/// @param mark The sign.
+/// @return True for the start of the bar, false for its end.
+constexpr bool isAtStart(Mark mark)
+{
+    return mark == Mark::Segno || mark == Mark::Coda || mark == Mark::RepeatStart
+           || isEnding(mark);
+}
+
+/// @brief Tells how a sign is written.
+/// @param mark The sign.
+/// @return Its text; empty for the ones drawn as a symbol.
+const char* markText(Mark mark);
+
+/// @brief A sign and its bar.
+struct MarkPlace
+{
+    int measure = 0;         ///< Index of the measure.
+    Mark mark = Mark::Segno; ///< The sign.
+
+    /// @brief Compares two places.
+    /// @param o The other place.
+    /// @return True if both are the same.
+    bool operator==(const MarkPlace& o) const { return measure == o.measure && mark == o.mark; }
+
+    /// @brief Defines an order, by measure first.
+    /// @param o The other place.
+    /// @return True if this one comes first.
+    bool operator<(const MarkPlace& o) const
+    {
+        return measure != o.measure ? measure < o.measure : mark < o.mark;
+    }
+};
+
+/// @brief A note, a chord or a rest.
+struct Event
+{
+    std::vector<Pitch> pitches;      ///< Sorted low to high; several for a chord, none for a rest.
+    NoteValue value;                 ///< The length.
+    Dynamic dynamic = Dynamic::None; ///< Loudness from here on.
+    Hairpin hairpin = Hairpin::None; ///< Change of the loudness while this event lasts.
+    std::vector<Pitch> ties{};       ///< Pitches held on into the next event; see tidyJoins().
+    bool isSlurred = false;          ///< Whether a slur leads on to the next event.
+    bool startsSlur = false; ///< Whether that is a new slur, even if one ends here; see slursOf().
+
+    bool hasFermata = false; ///< Whether it is held longer, and all voices wait.
+    std::string text{};      ///< Written above it, in UTF-8; may be empty.
+
+    /// @brief Tells rests from notes.
+    /// @return True for a rest.
+    bool isRest() const { return pitches.empty(); }
+
+    /// @brief Compares two events.
+    /// @param o The other event.
+    /// @return True if pitches, length and markings are equal.
+    bool operator==(const Event& o) const
+    {
+        return pitches == o.pitches && value == o.value && dynamic == o.dynamic
+               && hairpin == o.hairpin && ties == o.ties && isSlurred == o.isSlurred
+               && startsSlur == o.startsSlur && hasFermata == o.hasFermata && text == o.text;
+    }
+};
+
+/// @brief Events that share the time of a triplet, which is always complete.
+///
+/// It consists of three equal parts in the time of two. Events may last for several of these
+/// parts, or divide them.
+struct Triplet
+{
+    std::size_t first = 0; ///< Index of the first event.
+    std::size_t last = 0;  ///< Index of the last event.
+    int unit = 0;          ///< Denominator of the three parts; 0 for no triplet.
+};
+
+/// @brief Finds the triplets of a voice.
+/// @param events The events of the voice.
+/// @return The triplets in their order.
+std::vector<Triplet> tripletsOf(const std::vector<Event>& events);
+
+/// @brief Finds the triplet that an event belongs to.
+/// @param events The events of the voice.
+/// @param event  Index of the event, which may be behind the last one.
+/// @return The triplet, if there is one.
+std::optional<Triplet> tripletAt(const std::vector<Event>& events, std::size_t event);
+
+/// @brief Fills a part of a triplet with rests.
+/// @param start Where to start, in ticks from the start of the triplet.
+/// @param end   Where to end, in ticks from the start of the triplet.
+/// @param unit  Denominator of the three parts of the triplet.
+/// @return The rests in order.
+std::vector<Event> tripletRests(int start, int end, int unit);
+
+/// @brief A slur over some events of a voice.
+struct Slur
+{
+    std::size_t first = 0; ///< Index of the first note.
+    std::size_t last = 0;  ///< Index of the last note.
+
+    /// @brief Compares two slurs.
+    /// @param o The other slur.
+    /// @return True if both have the same ends.
+    bool operator==(const Slur& o) const { return first == o.first && last == o.last; }
+};
+
+/// @brief Finds the slurs of a voice. One may start where another one ends.
+/// @param events The events of the voice.
+/// @return The slurs in their order. Rests at their ends are left out.
+std::vector<Slur> slursOf(const std::vector<Event>& events);
+
+/// @brief Adds a slur, instead of those that it overlaps.
+/// @param events The events of the voice.
+/// @param slur   The slur, over at least two events.
+void addSlur(std::vector<Event>& events, const Slur& slur);
+
+/// @brief Removes the slurs that lead from one event to another within a range.
+/// @param events The events of the voice.
+/// @param range  The range. Slurs that only touch its ends stay.
+void removeSlurs(std::vector<Event>& events, const Slur& range);
+
+/// @brief Finds the pitches that an event has in common with the next one.
+/// @param events The events of the voice.
+/// @param event  Index of the event.
+/// @return The pitches that can be tied; empty for the last event.
+std::vector<Pitch> commonPitches(const std::vector<Event>& events, std::size_t event);
+
+/// @brief Tells whether a pitch is held on from the previous event.
+/// @param events The events of the voice.
+/// @param event  Index of the event.
+/// @param pitch  One of its pitches.
+/// @return True if there is a tie.
+bool isTiedFromPrevious(const std::vector<Event>& events, std::size_t event, const Pitch& pitch);
+
+/// @brief Removes the ties whose notes do not follow each other any more or have different
+///        pitches, and slurs that lead beyond the end.
+/// @param events The events of a voice.
+void tidyJoins(std::vector<Event>& events);
+
+/// @brief A time signature such as 3/4.
+struct TimeSignature
+{
+    int beats = 4;    ///< The upper number.
+    int beatUnit = 4; ///< The lower number.
+
+    /// @brief Calculates the length of a full measure.
+    /// @return Length in ticks.
+    int ticks() const { return beats * kTicksPerWhole / beatUnit; }
+
+    /// @brief Compares two time signatures as written.
+    /// @param o The other time signature.
+    /// @return True if equal; 3/4 and 6/8 are not.
+    bool operator==(const TimeSignature& o) const
+    {
+        return beats == o.beats && beatUnit == o.beatUnit;
+    }
+};
+
+constexpr int kMinTempo = 20;      ///< The slowest tempo, in quarter notes per minute.
+constexpr int kMaxTempo = 300;     ///< The fastest tempo, in quarter notes per minute.
+constexpr int kDefaultTempo = 100; ///< The tempo until the first tempo mark.
+
+/// @brief Decides which pitches the lines of a staff stand for.
+enum class Clef
+{
+    Treble, ///< G clef, for high notes.
+    Bass    ///< F clef, for low notes.
+};
+
+constexpr int kFullVolume = 100; ///< The volume of a voice unless it was turned down, in percent.
+
+/// @brief What the list of voices shows about each of them.
+struct VoiceEntry
+{
+    std::string name;    ///< Written before the staff, in UTF-8; may be empty.
+    bool isShown = true; ///< Whether the voice is on the sheet, or hidden.
+    int volume = kFullVolume; ///< How loud it is played, from 0 to #kFullVolume.
+
+    /// @brief Compares two entries.
+    /// @param o The other entry.
+    /// @return True if both are equal.
+    bool operator==(const VoiceEntry& o) const
+    {
+        return name == o.name && isShown == o.isShown && volume == o.volume;
+    }
+};
+
+/// @brief An independent rhythmic line, written on its own staff.
+struct Voice
+{
+    Clef clef = Clef::Treble;  ///< The clef of the staff.
+    std::vector<Event> events; ///< Notes and rests, one after the other.
+    VoiceEntry entry{};        ///< Its name, its volume and whether it is shown.
+};
+
+/// @brief The size of the paper in tenths of a millimetre, A4 by default.
+struct PaperSize
+{
+    static constexpr int kMin = 1000;  ///< The smallest width or height.
+    static constexpr int kMax = 20000; ///< The largest width or height.
+
+    int width = 2100;  ///< Larger than the height for landscape.
+    int height = 2970; ///< Larger than the width for portrait.
+
+    /// @brief Checks the size.
+    /// @return True if both sides are within the limits.
+    constexpr bool isValid() const
+    {
+        return width >= kMin && width <= kMax && height >= kMin && height <= kMax;
+    }
+
+    /// @brief Compares two sizes.
+    /// @param o The other size.
+    /// @return True if equal, including the orientation.
+    constexpr bool operator==(const PaperSize& o) const
+    {
+        return width == o.width && height == o.height;
+    }
+};
+
+/// @brief Text above the music, in UTF-8. Any field may be empty.
+struct Heading
+{
+    std::string title;    ///< In large letters at the top.
+    std::string subtitle; ///< Below the title.
+    std::string composer; ///< On the right.
+    std::string text;     ///< On the left, may have several lines.
+
+    /// @brief Tells whether there is anything to show.
+    /// @return True if all fields are empty.
+    bool isEmpty() const
+    {
+        return title.empty() && subtitle.empty() && composer.empty() && text.empty();
+    }
+
+    /// @brief Compares two headings.
+    /// @param o The other heading.
+    /// @return True if all fields are equal.
+    bool operator==(const Heading& o) const
+    {
+        return title == o.title && subtitle == o.subtitle && composer == o.composer
+               && text == o.text;
+    }
+};
+
+/// @brief A piece of music with everything that is saved.
+struct Score
+{
+    Heading heading;                     ///< Text above the music.
+    PaperSize paper;                     ///< The paper to print on.
+    TimeSignature time;                  ///< Applies to all measures.
+    KeySignature key;                    ///< Applies to all measures and voices.
+    int upbeat = 0; ///< Ticks of an incomplete first bar, less than a whole one; 0 for none.
+    std::vector<Voice> voices{Voice{}};  ///< Top to bottom, 1 to #kMaxVoices.
+    std::map<int, std::set<Mark>> marks; ///< Signs of the bars, by index of the measure.
+    std::map<MarkPlace, std::string> markTexts; ///< Text above some of these signs, in UTF-8.
+    std::map<int, int> tempos; ///< Quarter notes per minute, by the time in ticks they start at.
+
+    /// @brief Whether the sheet for some of the voices joins several bars of rest into one.
+    bool joinsRests = true;
+
+    /// @brief Finds the length of the score.
+    /// @return Ticks up to the end of the longest voice, including hidden ones.
+    int duration() const;
+
+    /// @brief Tells what an upbeat lacks. The beats of the first bar only count from there.
+    /// @return Ticks between the start of a whole bar and that of the upbeat; 0 without one.
+    int missingTicks() const { return upbeat > 0 ? time.ticks() - upbeat : 0; }
+
+    /// @brief Finds the start of a measure.
+    /// @param measure Index of the measure.
+    /// @return Time in ticks from the start of the score.
+    int measureStart(int measure) const;
+
+    /// @brief Finds the length of a measure.
+    /// @param measure Index of the measure.
+    /// @return Its ticks, fewer than usual for an upbeat.
+    int measureLength(int measure) const;
+
+    /// @brief Finds the measure at a time.
+    /// @param tick Time in ticks from the start of the score.
+    /// @return Index of the measure.
+    int measureAt(int tick) const { return (tick + missingTicks()) / time.ticks(); }
+
+    /// @brief Finds the number of a measure as musicians count.
+    /// @param measure Index of the measure.
+    /// @return 1 for the first whole bar, 0 for an upbeat.
+    int barNumber(int measure) const { return upbeat > 0 ? measure : measure + 1; }
+
+    /// @brief Finds the tempo at a time.
+    /// @param tick Time in ticks from the start of the score.
+    /// @return Quarter notes per minute.
+    int tempoAt(int tick) const;
+
+    /// @brief Tells whether there are tempo marks in a range of measures.
+    /// @param firstMeasure Index of the first measure.
+    /// @param endMeasure   Index behind the last measure.
+    /// @return True if there is at least one.
+    bool hasTempoMark(std::size_t firstMeasure, std::size_t endMeasure) const;
+};
+
+/// @brief Several bars that share the bracket of an ending.
+struct Ending
+{
+    int first = 0;                 ///< Index of the first measure.
+    int last = 0;                  ///< Index of the last measure.
+    Mark mark = Mark::FirstEnding; ///< Which ending it is.
+
+    /// @brief Compares two endings.
+    /// @param o The other ending.
+    /// @return True if both are the same.
+    bool operator==(const Ending& o) const
+    {
+        return first == o.first && last == o.last && mark == o.mark;
+    }
+};
+
+/// @brief Finds the endings of repeats. A repeat that ends or starts divides them.
+/// @param score The score.
+/// @return The endings, ordered by their first measure.
+std::vector<Ending> endingsOf(const Score& score);
+
+/// @brief Finds the voices that are shown.
+/// @param score The score.
+/// @return Their indices; those of all voices if none is shown.
+std::vector<int> shownVoices(const Score& score);
+
+/// @brief Voices next to each other that one instrument plays, such as the staves of a piano.
+struct Instrument
+{
+    std::size_t first = 0; ///< Index of the first voice.
+    std::size_t last = 0;  ///< Index of the last voice.
+
+    /// @brief Compares two instruments.
+    /// @param o The other instrument.
+    /// @return True if both have the same voices.
+    bool operator==(const Instrument& o) const { return first == o.first && last == o.last; }
+};
+
+/// @brief Finds out which voices belong to the same instrument.
+///
+/// A voice without a name belongs to the one with a name above it. If no voice has a name, two
+/// voices are taken for a piano, and more for different instruments.
+/// @param voices All voices of the score, including hidden ones.
+/// @return The instruments from top to bottom.
+std::vector<Instrument> instrumentsOf(const std::vector<Voice>& voices);
+
+/// @brief Names the voices that are shown, for the sheet of a part of them.
+/// @param score The score.
+/// @return Their names in UTF-8, shortened if there are many; empty if no voice is hidden.
+std::string sheetName(const Score& score);
+
+/// @brief Reduces a score to the voices that are shown.
+///
+/// If some are hidden, the subtitle gets another line with the names of the others.
+/// @param score The score.
+/// @return The rest of the score. It has all voices if none is shown.
+Score sheetOf(const Score& score);
+
+/// @brief Finds how an event is written, as it is divided at barlines.
+/// @param score The score, for its bars.
+/// @param start Start of the event in ticks from the start of the score.
+/// @param value Its length.
+/// @return The lengths of the symbols, which are tied if it is a note.
+std::vector<NoteValue> writtenValues(const Score& score, int start, NoteValue value);
+
+/// @brief One written symbol. An event crossing a barline becomes several tied parts.
+struct Part
+{
+    int voice = 0;             ///< Index of the voice.
+    std::size_t event = 0;     ///< Index of the event within the voice.
+    int tick = 0;              ///< Start in ticks within the measure.
+    NoteValue value;           ///< The length as written.
+    bool continuation = false; ///< Not the first part of its event.
+    bool isLast = false;       ///< The last part of its event.
+    bool tiedToNext = false;   ///< Joined to the next part of its event by a tie.
+    Triplet triplet{};         ///< The triplet it belongs to, if NoteValue::triplet is set.
+    std::vector<std::optional<int>> accidentals; ///< Alteration to print, if any, by pitch.
+};
+
+/// @brief One measure with the symbols of all voices.
+struct Measure
+{
+    std::vector<Part> parts; ///< Ordered by tick, then by voice.
+    std::vector<int> ticks;  ///< Ticks filled so far, for each voice of the score.
+    int missing = 0;         ///< For an upbeat, the ticks that a whole bar has before it.
+};
+
+/// @brief Finds the notes to be joined by beams.
+/// @param score   The score.
+/// @param measure One of its measures.
+/// @return Groups of at least two indices into Measure::parts, ordered by voice.
+std::vector<std::vector<std::size_t>> beamGroups(const Score& score, const Measure& measure);
+
+/// @brief Distributes all voices over measures.
+/// @param score The score.
+/// @return The measures. The last one has free space in every voice.
+std::vector<Measure> buildMeasures(const Score& score);

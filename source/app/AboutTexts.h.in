@@ -1,0 +1,7 @@
+#pragma once
+
+/// @brief The licence of Rastralo, from the file LICENSE.
+constexpr const char kLicence[] = @RASTRALO_LICENCE@;
+
+/// @brief The licences of the other components, from licenses.txt.
+constexpr const char kOtherLicences[] = @RASTRALO_OTHER_LICENCES@;

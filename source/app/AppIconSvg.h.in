@@ -1,0 +1,4 @@
+#pragma once
+
+/// @brief The content of icons/rastralo.svg.
+constexpr const char kAppIconSvg[] = R"svg(@RASTRALO_ICON_SVG@)svg";

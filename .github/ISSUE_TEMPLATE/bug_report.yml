@@ -1,0 +1,54 @@
+name: Bug report
+description: Something in Rastralo does not work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: >
+        Thank you for helping to improve Rastralo. Everything here is public, so leave out personal
+        details, and only attach music that you may pass on. Please check first whether it is one of the
+        [known limitations of the beta](../blob/HEAD/README.md#limitations-of-the-beta).
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened?
+      description: What did you do, step by step? What did you expect, and what happened instead?
+      placeholder: |
+        1. Open the attached score
+        2. Select the first note and press ...
+        3. The note should ..., but ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of Rastralo
+      description: Shown in the title of the window, and under "About" on the File tab.
+      placeholder: 0.1.0 beta
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System
+      description: Its name and version.
+      placeholder: Windows 11, Ubuntu 24.04, Linux Mint 22 ...
+    validations:
+      required: true
+  - type: dropdown
+    id: installation
+    attributes:
+      label: How did you install it?
+      options:
+        - Setup for Windows (.msi)
+        - Package for Linux (.deb)
+        - Built it myself
+    validations:
+      required: true
+  - type: textarea
+    id: files
+    attributes:
+      label: Score and screenshots
+      description: >
+        If it happens with a certain score, please attach it. GitHub does not take .musicxml files,
+        so pack it into a .zip file first, and drag that into this field. Screenshots help, too.

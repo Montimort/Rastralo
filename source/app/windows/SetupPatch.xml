@@ -1,0 +1,7 @@
+<!-- Adds the file types and the entry in the start menu to what CPack installs. -->
+<CPackWiXPatch>
+  <CPackWiXFragment Id="#PRODUCTFEATURE">
+    <ComponentGroupRef Id="FileTypes"/>
+    <ComponentRef Id="StartMenu"/>
+  </CPackWiXFragment>
+</CPackWiXPatch>

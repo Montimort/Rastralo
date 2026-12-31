@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Rastralo
+GenericName=Sheet Music Editor
+Comment=Write, play and print sheet music
+Exec=rastralo %f
+Icon=rastralo
+Terminal=false
+Categories=AudioVideo;Audio;Music;
+Keywords=score;notation;notes;piano;MusicXML;
+MimeType=application/vnd.recordare.musicxml+xml;application/vnd.recordare.musicxml;
+StartupWMClass=Rastralo

@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<title>Notes, rests and triplets</title>
+</head>
+<body bgcolor="#FFFFFF" text="#000000" link="#0B57A4">
+<h1>Notes, rests and triplets</h1>
+
+<h2><a name="entering-and-changing-notes"></a>Entering and changing notes</h2>
+
+<p>Piano keys add notes at the cursor, and so do the letters <code>A</code> to <code>G</code> on the
+keyboard; <code>H</code> is the same as <code>B</code>. A letter gives the note of the key
+signature, such as F sharp in D major, in the octave closest to the note before. A digit right after
+it chooses the octave, such as <code>E</code> <code>4</code> or <code>D</code> <code>5</code>;
+middle C is C4. For other sharps, flats and naturals, move the note with the arrow keys
+afterwards.</p>
+
+<p>A note you have just entered is not selected, so you can keep going. Click a note or use the
+arrow keys to select it; it is then highlighted.</p>
+
+<ul>
+  <li><code>↑</code> and <code>↓</code> move the selected notes, or else the one just entered, by a
+  semitone; with <code>Ctrl</code> by an octave.</li>
+  <li>With <b>Change</b> switched on (Notes tab), as it is at the start, a piano key or letter
+  replaces the pitch of the selected note, and the note values change its length. While nothing is
+  selected, notes are added as usual.</li>
+  <li><b>Key names</b> and <b>Key notes</b> (View tab) write the name of its note on each piano key,
+  such as E5, or show the note on a staff, or both. Black keys follow <b>Black keys as</b> (Notes
+  tab). The notes need some space; make the piano higher if they do not appear.</li>
+  <li><b>88 keys</b> (View tab) adds the octaves below C2 and above C6. The keys keep their size;
+  move along the keyboard with its scrollbar or the mouse wheel. With <b>Key notes</b>, an 8 or 15
+  at the clef tells that a note sounds one or two octaves lower or higher than it is written.</li>
+  <li>A shortened note leaves a rest, so later notes keep their place. A longer one uses up the
+  rests behind it; only if there are not enough do later notes move.</li>
+  <li>Loudness markings and <b>Play from here</b> apply to the selected note, or else to the one
+  just entered. A tempo mark goes to the selected note, or else to the cursor, and applies to all
+  voices until the next one.</li>
+</ul>
+
+<h2><a name="triplets"></a>Triplets</h2>
+
+<p>With <b>Triplet</b> switched on (Notes tab, or <code>Ctrl</code>+<code>G</code>), a new note
+starts a triplet of its value: three eighths in the time of two, for example. Rests fill the triplet
+at first, and the next notes take their place. They can also be longer or shorter, such as a quarter
+and an eighth. Whole notes have no triplets.</p>
+
+<p>To turn notes that are already there into triplets, select them and switch <b>Triplet</b> on,
+with <b>Change</b> on as well. Three eighths, or a quarter and an eighth, become one triplet; if
+something is missing, a rest is added. Switching it off again turns the whole triplet into normal
+notes. Notes behind it only move if there are not enough rests to make up for the difference.</p>
+
+<p>A triplet always stays complete:</p>
+
+<ul>
+  <li>A note in it only gets longer if a rest follows in the triplet. To change the value of a whole
+  triplet of three equal notes, select all three.</li>
+  <li>A deleted note leaves a rest. Without any notes left, the triplet becomes a normal rest.</li>
+  <li>Copying a part of it copies the whole triplet, with rests for the other notes. Pasting over a
+  part of it removes the rest of it, too.</li>
+  <li>When all its notes are there, a note or an excerpt that you add in the middle goes behind
+  it.</li>
+</ul>
+
+<p>If a barline divides a triplet, for example after a change of the upbeat, it sounds the same as
+before. The note at the barline is written as two tied ones, and both bars show the 3.</p>
+
+<h2><a name="several-notes-at-once"></a>Several notes at once</h2>
+
+<p>Select several notes by dragging a frame around them, with <code>Shift</code> or
+<code>Ctrl</code> and a click, with <code>Shift</code> and the left and right arrow keys, or
+everything with <code>Ctrl</code>+<code>A</code>. With a frame or a click, the selection can cover
+several voices, including those between the first and the last one. It has the notes that start
+within its time; a note that started earlier is left out, even if it still sounds.</p>
+
+<p>Everything you change then applies to all selected notes, and a single undo takes it back: moving
+them up or down, a note value (with <b>Change</b> on), loudness, <b>Louder</b> and <b>Softer</b>.
+<code>Ctrl</code>+<code>R</code> and <code>Delete</code> turn them into rests. <code>Delete</code>
+once more removes the rests, but in several voices only if what follows stays together.</p>
+
+<p><b>Cut</b>, <b>Copy</b> and <b>Paste</b> are on the <b>Edit</b> tab. Pasted notes start at the
+selection or the cursor and replace what is there, so everything behind them keeps its place. They
+go into the selected voice, and further voices into the ones shown below it.</p>
+
+<h2><a name="chords"></a>Chords</h2>
+
+<p>Switch <b>Chord</b> on (Notes tab, or <code>Ctrl</code>+<code>H</code>). Piano keys and letters
+then add notes to the current one, or remove them if they are there already. Switch it off to go on
+with the next note.</p>
+
+<h2><a name="rests"></a>Rests</h2>
+
+<p>The buttons under <b>Insert rest</b> (Notes tab) add a rest of their length, dotted if
+<b>Dotted</b> is on. <code>Ctrl</code>+<code>R</code> adds one as long as the selected note
+value.</p>
+</body>
+</html>

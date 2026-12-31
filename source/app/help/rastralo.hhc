@@ -1,0 +1,60 @@
+<ul>
+  <li><object type="text/sitemap"><param name="Name" value="Overview"><param name="Local" value="index.html"></object>
+  <li><object type="text/sitemap"><param name="Name" value="Your first score"><param name="Local" value="first-score.html"></object>
+  <li><object type="text/sitemap"><param name="Name" value="Notes, rests and triplets"><param name="Local" value="notes.html"></object>
+    <ul>
+      <li><object type="text/sitemap"><param name="Name" value="Entering and changing notes"><param name="Local" value="notes.html#entering-and-changing-notes"></object>
+      <li><object type="text/sitemap"><param name="Name" value="Triplets"><param name="Local" value="notes.html#triplets"></object>
+      <li><object type="text/sitemap"><param name="Name" value="Several notes at once"><param name="Local" value="notes.html#several-notes-at-once"></object>
+      <li><object type="text/sitemap"><param name="Name" value="Chords"><param name="Local" value="notes.html#chords"></object>
+      <li><object type="text/sitemap"><param name="Name" value="Rests"><param name="Local" value="notes.html#rests"></object>
+    </ul>
+  <li><object type="text/sitemap"><param name="Name" value="Markings above and below the notes"><param name="Local" value="markings.html"></object>
+    <ul>
+      <li><object type="text/sitemap"><param name="Name" value="Loudness"><param name="Local" value="markings.html#loudness"></object>
+      <li><object type="text/sitemap"><param name="Name" value="Tempo"><param name="Local" value="markings.html#tempo"></object>
+      <li><object type="text/sitemap"><param name="Name" value="Ties and slurs"><param name="Local" value="markings.html#ties-and-slurs"></object>
+      <li><object type="text/sitemap"><param name="Name" value="Fermatas and text"><param name="Local" value="markings.html#fermatas-and-text"></object>
+      <li><object type="text/sitemap"><param name="Name" value="Repeats"><param name="Local" value="markings.html#repeats"></object>
+      <li><object type="text/sitemap"><param name="Name" value="Jumps"><param name="Local" value="markings.html#jumps"></object>
+    </ul>
+  <li><object type="text/sitemap"><param name="Name" value="Voices"><param name="Local" value="voices.html"></object>
+    <ul>
+      <li><object type="text/sitemap"><param name="Name" value="Working with voices"><param name="Local" value="voices.html#working-with-voices"></object>
+      <li><object type="text/sitemap"><param name="Name" value="Clef"><param name="Local" value="voices.html#clef"></object>
+      <li><object type="text/sitemap"><param name="Name" value="Sheets for some of the voices"><param name="Local" value="voices.html#sheets-for-some-of-the-voices"></object>
+      <li><object type="text/sitemap"><param name="Name" value="Volumes"><param name="Local" value="voices.html#volumes"></object>
+      <li><object type="text/sitemap"><param name="Name" value="In files and on the page"><param name="Local" value="voices.html#in-files-and-on-the-page"></object>
+    </ul>
+  <li><object type="text/sitemap"><param name="Name" value="Keys, transposing and upbeats"><param name="Local" value="keys.html"></object>
+    <ul>
+      <li><object type="text/sitemap"><param name="Name" value="Key signatures"><param name="Local" value="keys.html#key-signatures"></object>
+      <li><object type="text/sitemap"><param name="Name" value="Transposing"><param name="Local" value="keys.html#transposing"></object>
+      <li><object type="text/sitemap"><param name="Name" value="Black keys"><param name="Local" value="keys.html#black-keys"></object>
+      <li><object type="text/sitemap"><param name="Name" value="Upbeats"><param name="Local" value="keys.html#upbeats"></object>
+    </ul>
+  <li><object type="text/sitemap"><param name="Name" value="Pages, printing and PDF"><param name="Local" value="pages.html"></object>
+    <ul>
+      <li><object type="text/sitemap"><param name="Name" value="Pages and zoom"><param name="Local" value="pages.html#pages-and-zoom"></object>
+      <li><object type="text/sitemap"><param name="Name" value="Paper"><param name="Local" value="pages.html#paper"></object>
+      <li><object type="text/sitemap"><param name="Name" value="Title and other text"><param name="Local" value="pages.html#title-and-other-text"></object>
+      <li><object type="text/sitemap"><param name="Name" value="Printing"><param name="Local" value="pages.html#printing"></object>
+      <li><object type="text/sitemap"><param name="Name" value="PDF"><param name="Local" value="pages.html#pdf"></object>
+    </ul>
+  <li><object type="text/sitemap"><param name="Name" value="Playing and sound"><param name="Local" value="playback.html"></object>
+    <ul>
+      <li><object type="text/sitemap"><param name="Name" value="Playing the score"><param name="Local" value="playback.html#playing-the-score"></object>
+      <li><object type="text/sitemap"><param name="Name" value="Single notes"><param name="Local" value="playback.html#single-notes"></object>
+      <li><object type="text/sitemap"><param name="Name" value="Volume"><param name="Local" value="playback.html#volume"></object>
+      <li><object type="text/sitemap"><param name="Name" value="No sound"><param name="Local" value="playback.html#no-sound"></object>
+    </ul>
+  <li><object type="text/sitemap"><param name="Name" value="Files"><param name="Local" value="files.html"></object>
+    <ul>
+      <li><object type="text/sitemap"><param name="Name" value="Saving and opening"><param name="Local" value="files.html#saving-and-opening"></object>
+      <li><object type="text/sitemap"><param name="Name" value="Demos"><param name="Local" value="files.html#demos"></object>
+      <li><object type="text/sitemap"><param name="Name" value="Files from other programs"><param name="Local" value="files.html#files-from-other-programs"></object>
+      <li><object type="text/sitemap"><param name="Name" value="Opening a file at the start"><param name="Local" value="files.html#opening-a-file-at-the-start"></object>
+      <li><object type="text/sitemap"><param name="Name" value="Automatic copies"><param name="Local" value="files.html#automatic-copies"></object>
+    </ul>
+  <li><object type="text/sitemap"><param name="Name" value="Keyboard shortcuts"><param name="Local" value="shortcuts.html"></object>
+</ul>
