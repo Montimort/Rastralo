@@ -100,8 +100,8 @@ These are not possible yet:
 - Playing with other sounds than the piano
 - Entering notes with a MIDI keyboard, and export as MIDI
 
-The [roadmap](roadmap.md) lists what is planned, and the [list of changes](CHANGELOG.md) what each
-version brought. As this is a beta, keep copies of important scores.
+The [list of changes](CHANGELOG.md) tells what each version brought. As this is a beta, keep copies
+of important scores.
 
 ## User help
 
