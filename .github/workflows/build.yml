@@ -3,14 +3,23 @@
 name: Build
 
 on:
+  # Other branches are built once they have a pull request, or when started by hand.
   push:
-    branches: ['**']
+    branches: [main]
     tags: ['v*']
   pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
+
+# ccache keeps the compiled files between the runs, mainly those of wxWidgets. It recognises them by
+# their content and options, so a change never gets an outdated file. It does not work well with the
+# precompiled headers of wxWidgets.
+env:
+  CCACHE_MAXSIZE: 300M
+  CACHE_OPTIONS: >-
+    -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DwxBUILD_PRECOMP=OFF
 
 # A new push makes the runs for older ones of the same branch pointless.
 concurrency:
@@ -34,13 +43,24 @@ jobs:
         run: |
           apt-get update
           apt-get install -y --no-install-recommends \
-            build-essential ca-certificates clang-tidy cmake file git pkg-config \
+            build-essential ca-certificates ccache cmake file git pkg-config \
             libgtk-3-dev libcairo2-dev libx11-dev
 
       - uses: actions/checkout@v7
 
+      # A cache cannot be changed, so each run saves a new one and starts from the latest.
+      - uses: actions/cache@v6
+        with:
+          path: .cache/ccache
+          key: ccache-linux-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ccache-linux-
+
       - name: Build and make the package
-        run: ./build-deb.sh -DRASTRALO_BUILD_TESTS=ON
+        run: |
+          export CCACHE_DIR="$PWD/.cache/ccache"
+          ccache --zero-stats
+          ./build-deb.sh -DRASTRALO_BUILD_TESTS=ON $CACHE_OPTIONS
+          ccache --show-stats
 
       - name: Run the unit tests
         run: ctest --test-dir build-release --output-on-failure -j "$(nproc)"
@@ -52,10 +72,34 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      # The target also succeeds when there are findings, so look for them in what it writes.
-      - name: Look for mistakes with clang-tidy
+  # Only needs the sources, so it does not wait for the build.
+  lint:
+    name: clang-tidy
+    runs-on: ubuntu-latest
+    container: ubuntu:22.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install the tools and libraries
+        env:
+          DEBIAN_FRONTEND: noninteractive
         run: |
-          cmake --build build-release --target lint 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | tee lint.log
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            build-essential ca-certificates clang-tidy cmake git pkg-config \
+            libgtk-3-dev libcairo2-dev libx11-dev
+
+      - uses: actions/checkout@v7
+
+      - name: Prepare the sources
+        run: cmake -S source -B build-lint -DRASTRALO_LINT_JOBS="$(nproc)"
+
+      # The target also succeeds when there are findings, so look for them in what it writes.
+      - name: Look for mistakes
+        run: |
+          cmake --build build-lint --target lint 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | tee lint.log
           if grep -qE '(warning|error):' lint.log; then
             echo "::error::clang-tidy has findings"
             exit 1
@@ -69,9 +113,35 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - uses: actions/cache@v6
+        with:
+          path: .cache/ccache
+          key: ccache-windows-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ccache-windows-
+
+      - name: Install ccache
+        shell: pwsh
+        env:
+          VERSION: 4.14.4
+          SHA256: e3084bd3660319dd27d561edb95e33a926b11ca1617985ea50ed8a2ec24fe80e
+        run: |
+          $name = "ccache-$env:VERSION-windows-x86_64"
+          $zip = "$env:RUNNER_TEMP\ccache.zip"
+          Invoke-WebRequest "https://github.com/ccache/ccache/releases/download/v$env:VERSION/$name.zip" -OutFile $zip
+          if ((Get-FileHash $zip).Hash -ne $env:SHA256) { throw "ccache has the wrong checksum" }
+          Expand-Archive $zip "$env:RUNNER_TEMP\ccache"
+          $program = Get-ChildItem "$env:RUNNER_TEMP\ccache" -Recurse -Filter ccache.exe | Select-Object -First 1
+          $program.DirectoryName >> $env:GITHUB_PATH
+          "CCACHE_DIR=$env:GITHUB_WORKSPACE\.cache\ccache" >> $env:GITHUB_ENV
+          # By default, it looks at the time of the compiler, which differs between the machines.
+          "CCACHE_COMPILERCHECK=%compiler% --version" >> $env:GITHUB_ENV
+
       - name: Build and make the setup
         shell: cmd
-        run: call build-msi.bat -DRASTRALO_BUILD_TESTS=ON
+        run: |
+          ccache --zero-stats
+          call build-msi.bat -DRASTRALO_BUILD_TESTS=ON %CACHE_OPTIONS% || exit /b 1
+          ccache --show-stats
 
       - name: Run the unit tests
         run: ctest --test-dir build-release --output-on-failure -j 4
@@ -86,7 +156,7 @@ jobs:
   # Nobody else sees the draft until it is published by hand, after trying the setups.
   release:
     name: Draft of the release
-    needs: [linux, windows]
+    needs: [linux, lint, windows]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 10

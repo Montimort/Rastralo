@@ -229,8 +229,9 @@ if(RUN_CLANG_TIDY)
   if(lint_jobs LESS 1)
     set(lint_jobs 1)
   endif()
+  set(RASTRALO_LINT_JOBS ${lint_jobs} CACHE STRING "How many files clang-tidy checks at once")
   add_custom_target(lint
-    COMMAND "${RUN_CLANG_TIDY}" -quiet -p "${CMAKE_BINARY_DIR}" -j ${lint_jobs} ${lint_arguments}
+    COMMAND "${RUN_CLANG_TIDY}" -quiet -p "${CMAKE_BINARY_DIR}" -j ${RASTRALO_LINT_JOBS} ${lint_arguments}
             "source/(core|musicxml|audio|layout|app|tests)/.*[.]cpp$$"
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
     COMMENT "Looking for mistakes with clang-tidy"
