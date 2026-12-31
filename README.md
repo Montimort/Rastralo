@@ -57,7 +57,7 @@ list of installed apps in the Windows settings. Its name there contains the vers
 - Edit on pages that look like the printed ones, at any size from 50 to 300 %
 - Select, change, copy and paste notes, also in several voices at once
 - Hear notes as you enter or select them, and play the score from the start or from
-  any note, with its tempo and loudness markings and jumps
+  any note, with its tempo and loudness markings and jumps; the sheet shows what is being played
 - Up to 64 voices with names, each on its own staff with a treble or bass clef
 - Brackets around the instruments, braces for a piano, and bar numbers at every line
 - Show, print and play only some of the voices, for example a sheet for the violins

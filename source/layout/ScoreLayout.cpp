@@ -675,6 +675,27 @@ int ScoreLayout::staffOf(int voice) const
     return found == m_voices.end() ? 0 : static_cast<int>(found - m_voices.begin());
 }
 
+std::optional<ScoreLayout::Moment> ScoreLayout::momentAt(int time) const
+{
+    std::optional<Moment> moment;
+    int start = 0;
+    bool isNote = false;
+    for (std::size_t s = 0; s < m_systems.size(); ++s)
+        for (const PlacedPart& placed : m_systems[s].parts)
+        {
+            if (placed.time > time || (moment && placed.time < start))
+                continue;
+            // Rests may stand elsewhere, such as in the middle of the bar.
+            const bool isBetter = !isNote && !eventOf(placed.part).isRest();
+            if (moment && placed.time == start && !isBetter)
+                continue;
+            moment = Moment{s, placed.x};
+            start = placed.time;
+            isNote = !eventOf(placed.part).isRest();
+        }
+    return moment;
+}
+
 double ScoreLayout::leftOf(const System& system, std::size_t bar) const
 {
     for (const JoinedRest& rest : system.joinedRests)

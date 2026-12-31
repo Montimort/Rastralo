@@ -2,6 +2,7 @@
 
 #include "core/Score.h"
 
+#include <optional>
 #include <vector>
 
 /// @file
@@ -61,6 +62,13 @@ struct Playback
 /// @param options   What to consider.
 /// @return The notes and the sections of the score that they come from.
 Playback planPlayback(const Score& score, int startTick, const PlaybackOptions& options);
+
+/// @brief Finds the place in the score that is being played.
+/// @param sections The sections, as returned by planPlayback().
+/// @param time     Time in ticks from the start of the playback.
+/// @return Time in ticks from the start of the score, at most the last tick that is played; nothing
+///         without any sections.
+std::optional<int> scoreTimeAt(const std::vector<PlayedSection>& sections, int time);
 
 /// @brief Finds the tempos while sections of a score are played.
 ///

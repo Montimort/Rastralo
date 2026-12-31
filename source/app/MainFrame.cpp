@@ -54,6 +54,7 @@ Score emptyScore()
     return score;
 }
 
+constexpr int kPlaybackInterval = 30; ///< Milliseconds between updates of what is played.
 constexpr int kBackupInterval = 2 * 60 * 1000; ///< Milliseconds between copies of the score.
 constexpr const char* kBackupGroup = "/Autosave"; ///< Settings with the paths of the copies.
 
@@ -176,7 +177,9 @@ MainFrame::MainFrame()
             playCurrent();
     };
     m_playbackTimer.Bind(wxEVT_TIMER, [this](wxTimerEvent&) {
-        if (!m_audio.synth().isPlayingBack())
+        if (m_audio.synth().isPlayingBack())
+            m_sheet->showPlayback(scoreTimeAt(m_playedSections, m_audio.synth().playbackTime()));
+        else
             stopPlaying();
     });
     m_backupTimer.Bind(wxEVT_TIMER, [this](wxTimerEvent&) { writeBackup(); });
@@ -406,7 +409,8 @@ void MainFrame::playFrom(int tick)
     m_playedSections = std::move(playback.sections);
     m_audio.synth().startPlayback(playback.notes, planTempos(m_editor.score(), m_playedSections,
                                                        m_sound.allVoices));
-    m_playbackTimer.Start(100);
+    m_sheet->showPlayback(std::nullopt); // the next one may start anywhere
+    m_playbackTimer.Start(kPlaybackInterval);
     m_ribbon->sync();
 }
 
@@ -414,6 +418,7 @@ void MainFrame::stopPlaying()
 {
     m_audio.synth().stopPlayback();
     m_playbackTimer.Stop();
+    m_sheet->showPlayback(std::nullopt);
     m_ribbon->sync();
 }
 

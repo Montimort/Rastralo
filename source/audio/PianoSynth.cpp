@@ -112,6 +112,7 @@ void PianoSynth::startPlayback(const std::vector<PlannedNote>& notes,
     m_tempos.swap(tempos);
     m_nextStep = 0;
     m_time = 0;
+    m_playedTime = 0;
     m_playingBack = !m_steps.empty();
 }
 
@@ -186,6 +187,7 @@ void PianoSynth::render(float* samples, int frames)
         if (m_playingBack)
         {
             playDueSteps();
+            m_playedTime = static_cast<int>(m_time);
             m_time += count * currentTempo() * kTicksPerQuarter / 60 / kSampleRate;
         }
         float* block = samples + std::ptrdiff_t{done} * kChannels;
