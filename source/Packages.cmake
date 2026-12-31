@@ -4,8 +4,14 @@ set(RASTRALO_MAINTAINER "Moritz Aleithe <26870596+Montimort@users.noreply.github
 
 set(CPACK_GENERATOR DEB)
 set(CPACK_PACKAGE_NAME rastralo)
-# The ~ makes it older than 0.1.0, so that the final version replaces it.
-set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}~beta")
+# The ~ makes it older than the final version, which then replaces it. With two of them, "dev" is also
+# older than "beta".
+set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
+if(RASTRALO_VERSION_SUFFIX STREQUAL "dev")
+  string(APPEND CPACK_PACKAGE_VERSION "~~dev")
+elseif(RASTRALO_VERSION_SUFFIX)
+  string(APPEND CPACK_PACKAGE_VERSION "~${RASTRALO_VERSION_SUFFIX}")
+endif()
 set(CPACK_PACKAGE_CONTACT "${RASTRALO_MAINTAINER}")
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Editor for sheet music, version ${RASTRALO_VERSION_TEXT}")
 set(CPACK_DEBIAN_PACKAGE_DESCRIPTION

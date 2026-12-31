@@ -33,8 +33,13 @@ from within Rastralo.
 ### Windows
 
 Start the downloaded `.msi` file. It installs Rastralo for all users, which needs the rights of an
-administrator, and adds it to the start menu. The computer needs no further libraries. The setup is
-not signed, so Windows may warn that the publisher is unknown.
+administrator, and adds it to the start menu. The computer needs no further libraries.
+
+The setup is not signed, so Windows may warn that the publisher is unknown, or block the downloaded
+file. **If nothing happens when you double-click it**, right-click the file, choose **Properties**,
+tick **Unblock** at the bottom of the **General** tab, and click **OK**. Then start it again. To make
+sure that the file is the original one, compare the output of `Get-FileHash <file>` in PowerShell
+with `SHA256SUMS.txt` from the release.
 
 Files called `.musicxml` and `.mxl` open with a double-click, unless another program is set for them
 already. In that case, choose Rastralo under **Open with**. Files called `.xml` can contain
@@ -214,7 +219,7 @@ On Debian, Ubuntu, Linux Mint and similar systems, make a package and install it
 
 ```sh
 ./build-deb.sh
-sudo apt install ./build-release/rastralo_0.1.0~beta_amd64.deb
+sudo apt install ./build-release/rastralo_*_amd64.deb
 ```
 
 The script builds Rastralo in the folder `build-release`, apart from other builds.
@@ -248,7 +253,7 @@ This makes a setup in the folder `build-release`, apart from other builds:
 ```
 
 It downloads the WiX Toolset, which does not have to be installed. Start
-`Rastralo-0.1.0-beta-x64.msi` then. It installs Rastralo for all users, which needs the rights of
+the `.msi` file from there then. It installs Rastralo for all users, which needs the rights of
 an administrator, and adds it to the start menu. The computer needs no further libraries.
 
 ### Passing the program on without a setup
