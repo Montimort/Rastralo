@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The types of MusicXML files, which many systems do not know yet. Files called .xml may contain
+     anything, so they are not linked to Rastralo. -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/vnd.recordare.musicxml+xml">
+    <comment>MusicXML score</comment>
+    <sub-class-of type="application/xml"/>
+    <icon name="rastralo"/>
+    <glob pattern="*.musicxml"/>
+  </mime-type>
+  <mime-type type="application/vnd.recordare.musicxml">
+    <comment>Compressed MusicXML score</comment>
+    <sub-class-of type="application/zip"/>
+    <icon name="rastralo"/>
+    <glob pattern="*.mxl"/>
+  </mime-type>
+</mime-info>

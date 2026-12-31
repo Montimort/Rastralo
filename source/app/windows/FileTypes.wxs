@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The types of MusicXML files. Files called .xml may contain anything, so they are not linked to
+     Rastralo. -->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Fragment>
+    <!-- The programs that open these files so far. -->
+    <Property Id="MUSICXMLPROGRAM">
+      <RegistrySearch Id="MusicXmlProgram" Root="HKCR" Key=".musicxml" Type="raw"/>
+    </Property>
+    <Property Id="MXLPROGRAM">
+      <RegistrySearch Id="MxlProgram" Root="HKCR" Key=".mxl" Type="raw"/>
+    </Property>
+
+    <ComponentGroup Id="FileTypes" Directory="INSTALL_ROOT">
+      <!-- Offers Rastralo under "Open with", and in the settings for default programs. -->
+      <Component Id="FileTypes" Guid="3E30D1E5-2AC9-4AD1-869C-AD1D7BBFCC6C">
+        <RegistryKey Root="HKLM" Key="Software\Classes\Rastralo.musicxml">
+          <RegistryValue Type="string" Value="MusicXML score"/>
+          <RegistryValue Key="DefaultIcon" Type="string" Value="[INSTALL_ROOT]Rastralo.exe,0"/>
+          <RegistryValue Key="shell\open\command" Type="string"
+                         Value="&quot;[INSTALL_ROOT]Rastralo.exe&quot; &quot;%1&quot;"/>
+        </RegistryKey>
+        <RegistryKey Root="HKLM" Key="Software\Classes\Rastralo.mxl">
+          <RegistryValue Type="string" Value="Compressed MusicXML score"/>
+          <RegistryValue Key="DefaultIcon" Type="string" Value="[INSTALL_ROOT]Rastralo.exe,0"/>
+          <RegistryValue Key="shell\open\command" Type="string"
+                         Value="&quot;[INSTALL_ROOT]Rastralo.exe&quot; &quot;%1&quot;"/>
+        </RegistryKey>
+        <RegistryValue Root="HKLM" Key="Software\Classes\.musicxml\OpenWithProgids"
+                       Name="Rastralo.musicxml" Type="string" Value=""/>
+        <RegistryValue Root="HKLM" Key="Software\Classes\.mxl\OpenWithProgids"
+                       Name="Rastralo.mxl" Type="string" Value=""/>
+        <RegistryKey Root="HKLM" Key="Software\Rastralo\Capabilities">
+          <RegistryValue Name="ApplicationName" Type="string" Value="Rastralo" KeyPath="yes"/>
+          <RegistryValue Name="ApplicationDescription" Type="string"
+                         Value="Editor for sheet music"/>
+          <RegistryValue Key="FileAssociations" Name=".musicxml" Type="string"
+                         Value="Rastralo.musicxml"/>
+          <RegistryValue Key="FileAssociations" Name=".mxl" Type="string" Value="Rastralo.mxl"/>
+        </RegistryKey>
+        <RegistryValue Root="HKLM" Key="Software\RegisteredApplications" Name="Rastralo"
+                       Type="string" Value="Software\Rastralo\Capabilities"/>
+      </Component>
+
+      <!-- Opens them with a double-click, unless another program does so already. Partitura is the
+           old name of this one, which the setup replaces. -->
+      <Component Id="OpenMusicXml" Guid="0FE58980-8E1C-4DE4-A68A-7D0B3910CCB2">
+        <Condition><![CDATA[NOT MUSICXMLPROGRAM OR MUSICXMLPROGRAM = "Rastralo.musicxml"
+          OR MUSICXMLPROGRAM = "Partitura.musicxml"]]></Condition>
+        <RegistryValue Root="HKLM" Key="Software\Classes\.musicxml" Type="string"
+                       Value="Rastralo.musicxml" KeyPath="yes"/>
+      </Component>
+      <Component Id="OpenMxl" Guid="BE5AD815-51B5-4A9C-8820-25734E81C3A6">
+        <Condition><![CDATA[NOT MXLPROGRAM OR MXLPROGRAM = "Rastralo.mxl"
+          OR MXLPROGRAM = "Partitura.mxl"]]></Condition>
+        <RegistryValue Root="HKLM" Key="Software\Classes\.mxl" Type="string"
+                       Value="Rastralo.mxl" KeyPath="yes"/>
+      </Component>
+    </ComponentGroup>
+  </Fragment>
+</Wix>

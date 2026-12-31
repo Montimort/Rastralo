@@ -1,0 +1,30 @@
+// The icon and the version of the program, as Windows shows them. CMake fills in the version.
+#include <windows.h>
+
+1 ICON "@CMAKE_CURRENT_SOURCE_DIR@/windows/rastralo.ico"
+
+1 VERSIONINFO
+FILEVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
+PRODUCTVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0" // English, Unicode
+        BEGIN
+            VALUE "CompanyName", "Moritz Aleithe"
+            VALUE "FileDescription", "Rastralo"
+            VALUE "FileVersion", "@RASTRALO_VERSION_TEXT@"
+            VALUE "InternalName", "Rastralo"
+            VALUE "LegalCopyright", "Copyright (c) 2026 Moritz Aleithe"
+            VALUE "OriginalFilename", "Rastralo.exe"
+            VALUE "ProductName", "Rastralo"
+            VALUE "ProductVersion", "@RASTRALO_VERSION_TEXT@"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END

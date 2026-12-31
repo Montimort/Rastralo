@@ -1,0 +1,39 @@
+# Checks for common mistakes in C++. Run them with: cmake --build <folder> --target lint
+#
+# Left out on purpose are matters of taste, such as names and "magic numbers", and checks that
+# do not suit wxWidgets: its windows belong to their parents, and its flags are combined from
+# several enumerations.
+Checks: >
+  -*,
+  bugprone-*,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-suspicious-enum-usage,
+  clang-analyzer-*,
+  concurrency-*,
+  cppcoreguidelines-*,
+  -cppcoreguidelines-avoid-c-arrays,
+  -cppcoreguidelines-avoid-magic-numbers,
+  -cppcoreguidelines-avoid-non-const-global-variables,
+  -cppcoreguidelines-non-private-member-variables-in-classes,
+  -cppcoreguidelines-owning-memory,
+  -cppcoreguidelines-pro-bounds-*,
+  -cppcoreguidelines-pro-type-reinterpret-cast,
+  -cppcoreguidelines-pro-type-static-cast-downcast,
+  misc-*,
+  -misc-no-recursion,
+  -misc-non-private-member-variables-in-classes,
+  modernize-*,
+  -modernize-avoid-c-arrays,
+  -modernize-raw-string-literal,
+  -modernize-return-braced-init-list,
+  -modernize-use-nodiscard,
+  -modernize-use-trailing-return-type,
+  performance-*,
+  readability-container-size-empty,
+  readability-duplicate-include,
+  readability-misleading-indentation,
+  readability-redundant-*
+HeaderFilterRegex: '/source/(core|musicxml|audio|layout|app|tests)/'
+# CMake leaves this out where it is the default of the compiler, but clang-tidy needs it.
+ExtraArgsBefore: ['-std=c++17']
+FormatStyle: none

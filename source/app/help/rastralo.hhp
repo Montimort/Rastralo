@@ -1,0 +1,5 @@
+[OPTIONS]
+Title=Rastralo Help
+Contents file=rastralo.hhc
+Index file=rastralo.hhk
+Charset=utf-8
