@@ -29,6 +29,7 @@
 #include <wx/choicdlg.h>
 #include <wx/config.h>
 #include <wx/dir.h>
+#include <wx/display.h>
 #include <wx/filedlg.h>
 #include <wx/filename.h>
 #include <wx/log.h>
@@ -123,12 +124,16 @@ int digitOf(int key)
 } // namespace
 
 MainFrame::MainFrame()
-    : wxFrame(nullptr, wxID_ANY, "Rastralo", wxDefaultPosition, wxSize(1200, 870)),
+    : wxFrame(nullptr, wxID_ANY, "Rastralo"),
       m_audio(std::filesystem::u8path(dataPath("piano.sf2").utf8_string())),
       m_sound(SoundSettings::load()),
       m_backup(wxStandardPaths::Get().GetDocumentsDir())
 {
     SetIcons(appIcon());
+    // Wide enough for all buttons of the ribbon, if the screen is
+    wxSize size = FromDIP(wxSize(1600, 870));
+    size.DecTo(wxDisplay(this).GetClientArea().GetSize());
+    SetSize(size);
     changeSound(m_sound);
     createRibbon();
     createVoiceBar();

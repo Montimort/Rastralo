@@ -166,7 +166,35 @@ std::vector<PlayedSection> sectionsOf(const Score& score, int startTick, bool fo
     }
     return result;
 }
-/// @brief Finds how long a note sounds, including those tied to it and the effect of a slur.
+
+/// @brief Finds how much of its length a note sounds.
+/// @param event The note.
+/// @return The share, 1 unless it is played short.
+double soundingShare(const Event& event)
+{
+    const auto has = [&](Articulation a) { return event.articulations.count(a) > 0; };
+    if (has(Articulation::Staccatissimo))
+        return 0.25;
+    if (has(Articulation::Staccato))
+        return has(Articulation::Tenuto) ? 0.75 : 0.5;
+    return 1;
+}
+
+/// @brief Finds how much louder than the others a note is.
+/// @param event The note.
+/// @return What to add to its strength.
+float stressOf(const Event& event)
+{
+    const auto has = [&](Articulation a) { return event.articulations.count(a) > 0; };
+    if (has(Articulation::Marcato))
+        return 0.25f;
+    if (has(Articulation::Accent))
+        return 0.15f;
+    return has(Articulation::Tenuto) ? 0.04f : 0.0f;
+}
+
+/// @brief Finds how long a note sounds, including those tied to it and the effect of slurs and
+///        articulations.
 /// @param events The events of the voice.
 /// @param event  Index of the event with the note.
 /// @param pitch  The note.
@@ -176,8 +204,12 @@ int soundingTicks(const std::vector<Event>& events, std::size_t event, const Pit
                   const std::vector<Slur>& slurs)
 {
     int ticks = events[event].value.ticks();
+    double share = soundingShare(events[event]);
     while (event + 1 < events.size() && isTiedFromPrevious(events, event + 1, pitch))
         ticks += events[++event].value.ticks();
+    share = std::min(share, soundingShare(events[event])); // of the last one tied to it
+    if (share < 1)
+        return std::max(1, static_cast<int>(ticks * share));
     const bool isSlurred = std::any_of(slurs.begin(), slurs.end(), [&](const Slur& slur) {
         return event >= slur.first && event < slur.last;
     });
@@ -218,7 +250,8 @@ Playback planPlayback(const Score& score, int startTick, const PlaybackOptions& 
                         const int end = time + soundingTicks(events, i, pitch, slurs);
                         notes.push_back({section.offset + time - section.start,
                                          std::min(end, section.end) - time, pitch.midi(), voice,
-                                         options.loudness ? strength[i] : kNormalStrength});
+                                         options.loudness ? std::min(1.0f, strength[i] + stressOf(events[i]))
+                                                          : kNormalStrength});
                     }
                 time += events[i].value.ticks();
             }

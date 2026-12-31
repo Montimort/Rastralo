@@ -281,6 +281,40 @@ void hairpin(wxGraphicsContext& gc, double left, double right, double y, double 
         gc.StrokeLine(left, y + side * leftOpening, right, y + side * rightOpening);
 }
 
+void articulation(wxGraphicsContext& gc, Articulation articulation, double x, double y, double sp,
+                  bool isAbove)
+{
+    const double out = isAbove ? -sp : sp; // away from the note
+    switch (articulation)
+    {
+    case Articulation::Staccato: circle(gc, x, y, 0.2 * sp); break;
+    case Articulation::Staccatissimo:
+    {
+        wxGraphicsPath path = gc.CreatePath();
+        path.MoveToPoint(x - 0.24 * sp, y + 0.45 * out);
+        path.AddLineToPoint(x + 0.24 * sp, y + 0.45 * out);
+        path.AddLineToPoint(x, y - 0.45 * out);
+        path.CloseSubpath();
+        gc.FillPath(path);
+        break;
+    }
+    case Articulation::Tenuto:
+        setPen(gc, 0.18 * sp);
+        gc.StrokeLine(x - 0.65 * sp, y, x + 0.65 * sp, y);
+        break;
+    case Articulation::Accent:
+        setPen(gc, 0.17 * sp);
+        for (const double side : {-1.0, 1.0})
+            gc.StrokeLine(x - 0.75 * sp, y + side * 0.4 * sp, x + 0.75 * sp, y);
+        break;
+    case Articulation::Marcato:
+        setPen(gc, 0.2 * sp);
+        for (const double side : {-1.0, 1.0})
+            gc.StrokeLine(x + side * 0.5 * sp, y - 0.5 * out, x, y + 0.5 * out);
+        break;
+    }
+}
+
 void fermata(wxGraphicsContext& gc, double x, double bottom, double sp)
 {
     // Thicker in the middle than at the ends

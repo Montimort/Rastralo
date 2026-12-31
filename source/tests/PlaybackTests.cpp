@@ -363,3 +363,41 @@ TEST(PlaybackTest, Triplets)
     EXPECT_EQ(starts, (std::vector<int>{0, 0, 16, 32, 48, 48}));
     EXPECT_EQ(notesOf(score, 0, {})[2].duration, 16);
 }
+
+TEST(PlaybackTest, Articulations)
+{
+    const auto play = [](const std::set<Articulation>& signs, bool loudness = true) {
+        Score score;
+        score.voices[0].events = {note(60), note(62)};
+        score.voices[0].events[0].articulations = signs;
+        addSlur(score.voices[0].events, {0, 1});
+        PlaybackOptions options;
+        options.loudness = loudness;
+        return notesOf(score, 0, options)[0];
+    };
+    EXPECT_EQ(play({}).duration, 48 + kLegatoOverlap);
+    EXPECT_EQ(play({Articulation::Staccato}).duration, 24); // even under a slur
+    EXPECT_EQ(play({Articulation::Staccatissimo}).duration, 12);
+    EXPECT_EQ(play({Articulation::Staccato, Articulation::Tenuto}).duration, 36);
+    EXPECT_EQ(play({Articulation::Accent}).duration, 48 + kLegatoOverlap);
+
+    const float plain = play({}).strength;
+    EXPECT_FLOAT_EQ(play({Articulation::Staccato}).strength, plain);
+    EXPECT_GT(play({Articulation::Tenuto}).strength, plain);
+    EXPECT_GT(play({Articulation::Accent}).strength, play({Articulation::Tenuto}).strength);
+    EXPECT_GT(play({Articulation::Marcato}).strength, play({Articulation::Accent}).strength);
+    EXPECT_FLOAT_EQ(play({Articulation::Marcato}, false).strength, plain);
+
+    // Tied notes are one, and there is a limit.
+    Score score;
+    score.voices[0].events = {note(60), note(60), note(60)};
+    std::vector<Event>& events = score.voices[0].events;
+    events[0].ties = events[0].pitches;
+    events[0].dynamic = Dynamic::FFF;
+    events[0].articulations = {Articulation::Marcato};
+    events[1].articulations = {Articulation::Staccato};
+    const auto notes = notesOf(score, 0, {});
+    EXPECT_EQ(notes[0].duration, 48);
+    EXPECT_LE(notes[0].strength, 1);
+    EXPECT_FLOAT_EQ(notes[1].strength, 1); // the marcato was for one note
+}

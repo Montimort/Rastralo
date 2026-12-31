@@ -12,7 +12,7 @@
 struct PlaybackOptions
 {
     bool allVoices = false; ///< Play hidden voices, too.
-    bool loudness = true;   ///< Follow the loudness markings and hairpins.
+    bool loudness = true;   ///< Follow the loudness markings, hairpins and accents.
     bool jumps = true;      ///< Follow repeats, "D.S. al Coda" and "D.C. al Coda".
 };
 
@@ -56,7 +56,8 @@ struct Playback
 
 /// @brief Plans what sounds when a score is played.
 ///
-/// Tied notes become a single one. Those under a slur overlap a little.
+/// Tied notes become a single one. Those under a slur overlap a little, and those with a staccato
+/// are shorter.
 /// @param score     The score.
 /// @param startTick Where to start, in ticks. Notes that began earlier are left out.
 /// @param options   What to consider.

@@ -27,6 +27,18 @@ public:
         Print    ///< Without it, but with a final barline.
     };
 
+    /// @brief An articulation at a note.
+    struct PlacedArticulation
+    {
+        Articulation articulation = Articulation::Staccato; ///< The sign.
+        double y = 0;        ///< Centre, relative to the lowest staff line.
+        bool isAbove = true; ///< Whether it is above the note, or below.
+
+        /// @brief Finds the edge that is further away from the note.
+        /// @return Its height, relative to the lowest staff line.
+        double outerY() const;
+    };
+
     /// @brief A written symbol and its place within a system.
     struct PlacedPart
     {
@@ -38,6 +50,7 @@ public:
         bool stemUp = true; ///< Direction of the stem.
         bool isJoined = false; ///< A rest that is not drawn itself, but as part of a JoinedRest.
         std::optional<double> beamedTip; ///< End of a stem at a beam; relative like in Beam.
+        std::vector<PlacedArticulation> articulations; ///< From the note outwards.
 
         /// @name Room for the other voice on the staff
         /// @{
@@ -346,6 +359,10 @@ private:
     /// @param system    Contains the symbols, with their sides.
     /// @param firstPart Index of the first symbol of the bar in System::parts.
     void shiftRests(System& system, std::size_t firstPart) const;
+
+    /// @brief Places the articulations of a note, once its stem is known.
+    /// @param placed The symbol, which receives them.
+    void placeArticulations(PlacedPart& placed) const;
 
     /// @brief Tells on which side of its note a tie is.
     /// @param placed The note.

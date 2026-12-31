@@ -68,6 +68,7 @@ list of installed apps in the Windows settings. Its name there contains the vers
 - Loudness, crescendo and decrescendo
 - Repeats with first and second endings, segno, coda and the jumps to them
 - Ties and slurs
+- Staccato, tenuto, accents and similar signs, which are also heard when playing
 - Fermatas, and text above notes, rests and signs
 - Title, subtitle, composer and other text above the music; adjustable paper size
 - Automatic copies of unsaved changes, to restore them after a crash
@@ -98,7 +99,7 @@ These are not possible yet:
 
 - Changes of the time signature, key signature or clef within a piece
 - Time signatures other than 4/4, 3/4, 2/4 and 6/8
-- Lyrics, chord symbols, grace notes, and articulations such as staccato
+- Lyrics, chord symbols, grace notes, and ornaments such as trills
 - Alto and tenor clefs, and transposing instruments
 - Playing with other sounds than the piano
 - Entering notes with a MIDI keyboard, and export as MIDI

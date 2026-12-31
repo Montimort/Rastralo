@@ -2725,3 +2725,49 @@ TEST(SharedStaffTest, Editing)
     EXPECT_TRUE(editor.score().voices[1].entry.sharesStaff);
     EXPECT_EQ(editor.score().voices[1].events.size(), 5u);
 }
+
+TEST(ArticulationTest, Toggling)
+{
+    Editor editor;
+    EXPECT_FALSE(editor.canHaveArticulations());
+    editor.toggleArticulation(Articulation::Accent); // nothing there
+    editor.pressKey(60);
+    editor.pressKey(62);
+    const auto of = [&](std::size_t event) {
+        return editor.score().voices[0].events[event].articulations;
+    };
+    using Signs = std::set<Articulation>;
+    editor.toggleArticulation(Articulation::Staccato);
+    editor.toggleArticulation(Articulation::Accent);
+    EXPECT_EQ(of(1), (Signs{Articulation::Staccato, Articulation::Accent}));
+    EXPECT_TRUE(of(0).empty());
+
+    // For all, if only some have it
+    editor.selectAll();
+    EXPECT_FALSE(editor.hasArticulation(Articulation::Staccato));
+    editor.toggleArticulation(Articulation::Staccato);
+    EXPECT_TRUE(editor.hasArticulation(Articulation::Staccato));
+    EXPECT_EQ(of(0), Signs{Articulation::Staccato});
+
+    // Some replace each other, others go together.
+    editor.toggleArticulation(Articulation::Tenuto);
+    EXPECT_EQ(of(0), (Signs{Articulation::Staccato, Articulation::Tenuto}));
+    editor.toggleArticulation(Articulation::Staccatissimo);
+    EXPECT_EQ(of(0), Signs{Articulation::Staccatissimo});
+    editor.toggleArticulation(Articulation::Marcato);
+    EXPECT_EQ(of(1), (Signs{Articulation::Staccatissimo, Articulation::Marcato}));
+    editor.toggleArticulation(Articulation::Marcato);
+    EXPECT_EQ(of(1), Signs{Articulation::Staccatissimo});
+    editor.undo();
+    EXPECT_EQ(of(1), (Signs{Articulation::Staccatissimo, Articulation::Marcato}));
+}
+
+TEST(ArticulationTest, NotForRests)
+{
+    std::vector<Event> events{{{Pitch{}}, {4, false}}, {{}, {4, false}}};
+    for (Event& event : events)
+        event.articulations = {Articulation::Tenuto};
+    tidyJoins(events);
+    EXPECT_EQ(events[0].articulations.size(), 1u);
+    EXPECT_TRUE(events[1].articulations.empty());
+}

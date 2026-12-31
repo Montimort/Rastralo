@@ -6,6 +6,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -877,4 +878,71 @@ TEST(SharedStaffLayoutTest, OneStaff)
         EXPECT_EQ(layout.voiceAt(system, 0, {system.right - 1, system.staffBottoms[0]}, preferred),
                   preferred);
     }
+}
+
+TEST(ArticulationLayoutTest, ClearOfNotesAndLines)
+{
+    constexpr double space = ScoreLayout::kSpace;
+    for (int step = 24; step <= 44; ++step)
+        for (const Articulation articulation : kArticulations)
+        {
+            Event event{{Pitch{step, 0}}, {4, false}};
+            event.articulations = {articulation};
+            Score score;
+            score.voices[0].events = {event};
+            const ScoreLayout layout(score, 1000, ScoreLayout::Purpose::Print);
+            const ScoreLayout::System& system = layout.systems()[0];
+            const ScoreLayout::PlacedPart& placed = system.parts[0];
+            ASSERT_EQ(placed.articulations.size(), 1u);
+            const ScoreLayout::PlacedArticulation& sign = placed.articulations[0];
+            const double head = -(step - 30) * space / 2;
+
+            // On the side of the head, except for the marcato
+            EXPECT_EQ(sign.isAbove, !placed.stemUp || articulation == Articulation::Marcato);
+            const double distance = sign.isAbove ? head - sign.y : sign.y - head;
+            EXPECT_GE(distance, 0.9 * space) << step;
+            const bool isInStaff = sign.y < -0.1 && sign.y > -4 * space + 0.1;
+            if (articulation == Articulation::Accent || articulation == Articulation::Marcato)
+            {
+                EXPECT_FALSE(isInStaff) << step;
+            }
+            else if (isInStaff)
+            {
+                EXPECT_NEAR(std::abs(std::remainder(sign.y, space)), space / 2, 1e-6) << step;
+            }
+            // There is room for it.
+            EXPECT_GT(system.staffBottoms[0] + sign.outerY(), system.top);
+            EXPECT_LT(system.staffBottoms[0] + sign.outerY(), system.bottom);
+        }
+}
+
+TEST(ArticulationLayoutTest, InsideOfSlurs)
+{
+    Event event{{Pitch{36, 0}}, {4, false}};
+    event.articulations = {Articulation::Staccato, Articulation::Accent};
+    Score score;
+    score.voices[0].events = {event, event, event};
+    addSlur(score.voices[0].events, {0, 2});
+    const ScoreLayout layout(score, 1000, ScoreLayout::Purpose::Print);
+    const ScoreLayout::System& system = layout.systems()[0];
+    ASSERT_EQ(system.slurs.size(), 1u);
+    for (const ScoreLayout::PlacedPart& placed : system.parts)
+    {
+        ASSERT_EQ(placed.articulations.size(), 2u);
+        EXPECT_LT(placed.articulations[1].y, placed.articulations[0].y);
+        EXPECT_LT(system.slurs[0].yAt(placed.x), placed.articulations[1].outerY());
+    }
+}
+
+TEST(ArticulationLayoutTest, RestsOfTheOtherVoice)
+{
+    Event event{{Pitch{30, 0}}, {4, false}};
+    event.articulations = {Articulation::Staccato, Articulation::Accent};
+    const ScoreLayout layout = sharedLayout({event}, {Event{{}, {4, false}}});
+    const auto& parts = layout.systems()[0].parts;
+    ASSERT_EQ(parts[0].articulations.size(), 2u);
+    ASSERT_FALSE(parts[0].articulations[1].isAbove);
+    // A quarter rest is three spaces high.
+    const double restTop = -(4 + parts[1].restShift + 3) * ScoreLayout::kSpace / 2;
+    EXPECT_GT(restTop, parts[0].articulations[1].outerY());
 }
