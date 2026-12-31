@@ -29,6 +29,10 @@ constexpr const char* kOldJoinsRestsField = "partitura-join-rests"; ///< Its nam
 /// @brief Name of the field for ImportResult::original.
 constexpr const char* kOriginalField = "rastralo-original";
 constexpr const char* kOldOriginalField = "partitura-original"; ///< Its name in old files.
+/// @brief Name of the fields for voices on the staff of another one, which has the part's name.
+///
+/// They contain the id of the part, "yes" or "no" for being shown, the volume and the name.
+constexpr const char* kSecondVoiceField = "rastralo-second-voice";
 constexpr const char* kTextCredit = "text";    ///< Type of the text on the left.
 constexpr const char* kLetters = "CDEFGAB";    ///< Names of the notes, by letter of Pitch::step.
 constexpr int kDivisions = kTicksPerWhole / 4; ///< Units of a duration per quarter note: ticks.
@@ -96,11 +100,15 @@ std::string escaped(const std::string& text)
 /// @param type      The marking as XML.
 /// @param placement "above" or "below" the staff.
 /// @param sound     Its meaning for programs that play the file, as XML; may be empty.
+/// @param voice     Number of the voice it belongs to; 0 for all.
 void writeDirection(std::ostream& out, const std::string& type, const char* placement,
-                    const std::string& sound)
+                    const std::string& sound, int voice = 0)
 {
     out << "      <direction placement=\"" << placement << "\"><direction-type>" << type
-        << "</direction-type>" << sound << "</direction>\n";
+        << "</direction-type>";
+    if (voice > 0)
+        out << "<voice>" << voice << "</voice>";
+    out << sound << "</direction>\n";
 }
 
 /// @brief Writes the repeats and their endings at one side of a measure, if there are any.
@@ -201,9 +209,13 @@ void writeTempos(std::ostream& out, const Score& score, int measure)
 /// @brief Writes the start or end of a hairpin.
 /// @param out   Receives the XML.
 /// @param type  "crescendo", "diminuendo" or "stop".
-void writeWedge(std::ostream& out, const char* type)
+/// @param voice Number of the voice within its part.
+void writeWedge(std::ostream& out, const char* type, int voice)
 {
-    writeDirection(out, std::string("<wedge type=\"") + type + "\"/>", "below", "");
+    writeDirection(out,
+                   std::string("<wedge type=\"") + type + "\" number=\"" + std::to_string(voice)
+                       + "\"/>",
+                   "below", "", voice);
 }
 
 /// @brief Writes a note, chord or rest, with its loudness marking.
@@ -211,15 +223,16 @@ void writeWedge(std::ostream& out, const char* type)
 /// @param part   The symbol to write.
 /// @param events The events of its voice.
 /// @param slurs  The slurs of its voice.
+/// @param voice  Number of the voice within its part.
 void writePart(std::ostream& out, const Part& part, const std::vector<Event>& events,
-               const std::vector<Slur>& slurs)
+               const std::vector<Slur>& slurs, int voice)
 {
     const Event& event = events[part.event];
-    // Slurs that meet at a note have different numbers.
+    // Slurs that meet at a note have different numbers, and so do those of different voices.
     std::string noteMarks; // for the first note of a chord
     for (std::size_t s = 0; s < slurs.size(); ++s)
     {
-        const std::string number = "\" number=\"" + std::to_string(s % 2 + 1) + "\"/>";
+        const std::string number = "\" number=\"" + std::to_string(2 * (voice - 1) + static_cast<int>(s % 2) + 1) + "\"/>";
         if (slurs[s].last == part.event && !part.tiedToNext)
             noteMarks += "<slur type=\"stop" + number;
         if (slurs[s].first == part.event && !part.continuation)
@@ -228,9 +241,9 @@ void writePart(std::ostream& out, const Part& part, const std::vector<Event>& ev
     if (event.dynamic != Dynamic::None && !part.continuation)
         writeDirection(out,
                        std::string("<dynamics><") + dynamicName(event.dynamic) + "/></dynamics>",
-                       "below", "");
+                       "below", "", voice);
     if (!event.text.empty() && !part.continuation)
-        writeDirection(out, "<words>" + escaped(event.text) + "</words>", "above", "");
+        writeDirection(out, "<words>" + escaped(event.text) + "</words>", "above", "", voice);
     if (event.hasFermata && part.isLast)
         noteMarks += "<fermata/>";
     const bool isTriplet = part.triplet.unit != 0;
@@ -247,7 +260,7 @@ void writePart(std::ostream& out, const Part& part, const std::vector<Event>& ev
         const bool tieStart =
             part.tiedToNext
             || (!event.isRest() && isTiedFromPrevious(events, part.event + 1, event.pitches[i]));
-        out << "      <note>\n";
+        out << (part.isHidden ? "      <note print-object=\"no\">\n" : "      <note>\n");
         if (event.isRest())
         {
             out << "        <rest/>\n";
@@ -267,7 +280,7 @@ void writePart(std::ostream& out, const Part& part, const std::vector<Event>& ev
             out << "        <tie type=\"stop\"/>\n";
         if (tieStart)
             out << "        <tie type=\"start\"/>\n";
-        out << "        <voice>1</voice>\n"
+        out << "        <voice>" << voice << "</voice>\n"
             << "        <type>" << typeName(part.value.denominator) << "</type>\n";
         if (part.value.dotted)
             out << "        <dot/>\n";
@@ -365,6 +378,8 @@ void writePartList(std::ostream& out, const Score& score)
     out << "  <part-list>\n";
     for (std::size_t v = 0; v < score.voices.size(); ++v)
     {
+        if (score.voices[v].entry.sharesStaff)
+            continue; // see kSecondVoiceField
         // Other programs need something to list a voice without a name.
         const std::string& name = score.voices[v].entry.name;
         out << "    <score-part id=\"P" << v + 1 << "\"><part-name print-object=\""
@@ -385,20 +400,59 @@ void writePartList(std::ostream& out, const Score& score)
     out << "  </part-list>\n";
 }
 
-/// @brief Writes a voice as a part of its own.
+/// @brief Writes the notes of a voice in one measure, with their markings.
+/// @param out      Receives the XML.
+/// @param score    The score.
+/// @param measure  The measure.
+/// @param index    Its index.
+/// @param voice    Index of the voice.
+/// @param number   Number of the voice within its part.
+/// @param slurs    The slurs of the voice.
+/// @param eventEnd Time where the previous event of the voice ended, which is moved on.
+void writeBar(std::ostream& out, const Score& score, const Measure& measure, int index, int voice,
+              int number, const std::vector<Slur>& slurs, int& eventEnd)
+{
+    const std::vector<Event>& events = score.voices[voice].events;
+    for (const Part& part : measure.parts)
+    {
+        if (part.voice != voice)
+            continue;
+        const std::size_t i = part.event;
+        const Hairpin hairpin = events[i].hairpin;
+        if (!part.continuation)
+            eventEnd += events[i].value.ticks();
+        if (hairpin != Hairpin::None && !part.continuation
+            && (i == 0 || events[i - 1].hairpin != hairpin))
+            writeWedge(out, hairpin == Hairpin::Crescendo ? "crescendo" : "diminuendo", number);
+        writePart(out, part, events, slurs, number);
+        if (hairpin != Hairpin::None
+            && score.measureStart(index) + part.tick + part.value.ticks() == eventEnd
+            && (i + 1 == events.size() || events[i + 1].hairpin != hairpin))
+            writeWedge(out, "stop", number);
+    }
+    // Skip, rather than rest, where nothing has been entered yet.
+    if (const int missing = score.measureLength(index) - measure.ticks[voice]; missing > 0)
+        out << "      <forward><duration>" << missing << "</duration></forward>\n";
+}
+
+/// @brief Writes a staff with one or two voices as a part of its own.
 ///
 /// The first part also contains the tempo marks and the signs for jumps, which apply to all.
 /// @param out      Receives the XML.
 /// @param score    The score.
 /// @param measures Its measures.
-/// @param voice    Index of the voice.
-void writeVoice(std::ostream& out, const Score& score, const std::vector<Measure>& measures,
+/// @param voice    Index of the first voice on the staff.
+void writeStaff(std::ostream& out, const Score& score, const std::vector<Measure>& measures,
                 int voice)
 {
-    const std::vector<Event>& events = score.voices[voice].events;
-    const std::vector<Slur> slurs = slursOf(events);
+    const auto next = static_cast<std::size_t>(voice) + 1;
+    const int count = next < score.voices.size() && score.voices[next].entry.sharesStaff ? 2 : 1;
+    std::vector<std::vector<Slur>> slurs;
+    slurs.reserve(static_cast<std::size_t>(count));
+    for (int v = 0; v < count; ++v)
+        slurs.push_back(slursOf(score.voices[voice + v].events));
+    std::vector<int> eventEnds(slurs.size()); // of the events being written
     const std::vector<Ending> endings = endingsOf(score);
-    int eventEnd = 0; // of the event being written
     out << "  <part id=\"P" << voice + 1 << "\">\n";
     for (std::size_t m = 0; m < measures.size(); ++m)
     {
@@ -414,27 +468,14 @@ void writeVoice(std::ostream& out, const Score& score, const std::vector<Measure
             writeTempos(out, score, index);
             writeMarks(out, score, index, true);
         }
-        for (const Part& part : measures[m].parts)
+        for (int v = 0; v < count; ++v)
         {
-            if (part.voice != voice)
-                continue;
-            const std::size_t i = part.event;
-            const Hairpin hairpin = events[i].hairpin;
-            if (!part.continuation)
-                eventEnd += events[i].value.ticks();
-            if (hairpin != Hairpin::None && !part.continuation
-                && (i == 0 || events[i - 1].hairpin != hairpin))
-                writeWedge(out, hairpin == Hairpin::Crescendo ? "crescendo" : "diminuendo");
-            writePart(out, part, events, slurs);
-            if (hairpin != Hairpin::None
-                && score.measureStart(index) + part.tick + part.value.ticks() == eventEnd
-                && (i + 1 == events.size() || events[i + 1].hairpin != hairpin))
-                writeWedge(out, "stop");
+            if (v > 0)
+                out << "      <backup><duration>" << score.measureLength(index)
+                    << "</duration></backup>\n";
+            writeBar(out, score, measures[m], index, voice + v, v + 1,
+                     slurs[static_cast<std::size_t>(v)], eventEnds[static_cast<std::size_t>(v)]);
         }
-        // Skip, rather than rest, where nothing has been entered yet.
-        if (const int missing = score.measureLength(index) - measures[m].ticks[voice];
-            missing > 0)
-            out << "      <forward><duration>" << missing << "</duration></forward>\n";
         if (voice == 0)
             writeMarks(out, score, index, false);
         writeBarline(out, score, endings, index, false);
@@ -715,6 +756,23 @@ private:
             const wxString name = node->GetAttribute("name");
             if (name == kJoinsRestsField || name == kOldJoinsRestsField)
                 m_result.score.joinsRests = trimmed(node->GetNodeContent()) != "no";
+            else if (name == kSecondVoiceField && m_result.writtenByRastralo)
+            {
+                wxString left = trimmed(node->GetNodeContent());
+                const auto nextWord = [&left] {
+                    wxString others;
+                    wxString word = left.BeforeFirst(' ', &others);
+                    left = others;
+                    return word;
+                };
+                const wxString id = nextWord();
+                VoiceEntry entry;
+                entry.isShown = nextWord() != "no";
+                entry.volume = std::clamp(toInt(nextWord(), kFullVolume), 0, kFullVolume);
+                entry.name = onOneLine(left);
+                entry.sharesStaff = true;
+                m_secondVoices[id] = entry;
+            }
             else if (name == kOriginalField || name == kOldOriginalField)
                 m_result.original = node->GetNodeContent();
         }
@@ -1560,6 +1618,8 @@ private:
         for (int part = 0; part < parts; ++part)
         {
             const std::size_t firstVoice = voices.size();
+            const wxString& id = m_partIds[static_cast<std::size_t>(part)];
+            const auto second = m_secondVoices.find(id);
             for (int staff = 1; staff <= std::max(1, m_staves[part]); ++staff)
             {
                 std::vector<const Line*> lines;
@@ -1575,22 +1635,32 @@ private:
                              [](const Line* line) { return line->hasNotes(); });
                 if (kept.empty() && !lines.empty())
                     kept.push_back(lines.front());
+                if (second != m_secondVoices.end() && staff == 1)
+                {
+                    // Both are there, even without any notes.
+                    kept.clear();
+                    for (const char* number : {"1", "2"})
+                    {
+                        const auto line = m_lines.find({part, staff, number});
+                        kept.push_back(line != m_lines.end() ? &line->second : nullptr);
+                    }
+                }
 
                 const auto clef = m_clefs.find({part, staff});
                 Voice voice;
                 voice.clef = clef != m_clefs.end() ? clef->second : Clef::Treble;
                 if (kept.empty())
                     voices.push_back(voice);
-                if (kept.size() > 1)
-                    warn("Voices sharing a staff were put on separate staves.");
-                for (const Line* line : kept)
+                if (kept.size() > 2)
+                    warn("More than two voices on a staff were put on several staves.");
+                for (std::size_t i = 0; i < kept.size(); ++i)
                 {
-                    voice.events = buildEvents(*line);
+                    voice.events = kept[i] ? buildEvents(*kept[i]) : std::vector<Event>();
+                    voice.entry.sharesStaff = i % 2 == 1;
                     voices.push_back(voice);
                 }
             }
             // The other staves of a part, as of a piano, need no name.
-            const wxString& id = m_partIds[static_cast<std::size_t>(part)];
             voices[firstVoice].entry.name = m_names[id];
             const auto volume = m_volumes.find(id);
             for (std::size_t v = firstVoice; v < voices.size(); ++v)
@@ -1599,6 +1669,8 @@ private:
                 if (volume != m_volumes.end())
                     voices[v].entry.volume = volume->second;
             }
+            if (second != m_secondVoices.end())
+                voices[firstVoice + 1].entry = second->second;
         }
 
         if (voices.size() > kMaxVoices)
@@ -1837,6 +1909,7 @@ private:
     std::vector<FoundTempo> m_tempos;            ///< All tempos in the file.
     std::map<wxString, std::string> m_names;     ///< Names of the parts, by id.
     std::map<wxString, int> m_volumes;           ///< Volumes of the parts in percent, by id.
+    std::map<wxString, VoiceEntry> m_secondVoices; ///< Of voices on a shared staff, by part id.
     std::vector<wxString> m_partIds;             ///< Ids of the parts, in their order.
     std::set<int> m_hiddenParts;                 ///< Parts that are not on the sheet.
     std::map<int, int> m_staves;                 ///< Number of staves, by part.
@@ -1942,6 +2015,10 @@ std::string toXml(const Score& score, const wxString& original)
     };
     if (!score.joinsRests)
         addField(kJoinsRestsField, "no");
+    for (std::size_t v = 1; v < score.voices.size(); ++v)
+        if (const VoiceEntry& entry = score.voices[v].entry; entry.sharesStaff)
+            addField(kSecondVoiceField, "P" + std::to_string(v) + (entry.isShown ? " yes " : " no ")
+                                            + std::to_string(entry.volume) + " " + entry.name);
     if (!original.empty())
         addField(kOriginalField, original.utf8_string());
     if (!fields.empty())
@@ -1951,7 +2028,8 @@ std::string toXml(const Score& score, const wxString& original)
     writeCredits(out, score);
     writePartList(out, score);
     for (std::size_t v = 0; v < score.voices.size(); ++v)
-        writeVoice(out, score, measures, static_cast<int>(v));
+        if (!score.voices[v].entry.sharesStaff)
+            writeStaff(out, score, measures, static_cast<int>(v));
     out << "</score-partwise>\n";
     return out.str();
 }

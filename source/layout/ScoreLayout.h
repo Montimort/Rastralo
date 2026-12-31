@@ -38,6 +38,14 @@ public:
         bool stemUp = true; ///< Direction of the stem.
         bool isJoined = false; ///< A rest that is not drawn itself, but as part of a JoinedRest.
         std::optional<double> beamedTip; ///< End of a stem at a beam; relative like in Beam.
+
+        /// @name Room for the other voice on the staff
+        /// @{
+        int restShift = 0;         ///< How far a rest is above its usual place, like Pitch::step.
+        double accidentalShift = 0; ///< How much further to the left the accidentals are.
+        double dotShift = 0;       ///< How much further to the right the dots are.
+        bool sharesHead = false;   ///< Whether the highest note has its head in common.
+        /// @}
     };
 
     /// @brief A straight bar joining stems.
@@ -145,7 +153,7 @@ public:
     {
         double top = 0;    ///< Includes the space for ledger lines and the heading.
         double bottom = 0; ///< Includes the space below the last staff.
-        std::vector<double> staffBottoms; ///< Lowest staff line, by voice.
+        std::vector<double> staffBottoms; ///< Lowest staff line, by voice; some share a staff.
         std::vector<double> dynamicYs;    ///< Centre of the loudness markings, by voice.
         double tempoY = 0;                ///< Centre of the tempo marks above the staves.
         double markY = 0;                 ///< Centre of the signs above the staves.
@@ -219,6 +227,23 @@ public:
     /// @param voice Index in the score with all voices.
     /// @return Its voice in the layout; the first one if it is hidden.
     int staffOf(int voice) const;
+
+    /// @brief Tells whether a voice is the first one on its staff.
+    /// @param voice Index of the voice in the layout.
+    /// @return False if it shares the staff of the voice above it.
+    bool startsStaff(std::size_t voice) const
+    {
+        return !m_score.voices[voice].entry.sharesStaff;
+    }
+
+    /// @brief Finds the voice at a place on a staff that two of them may share.
+    /// @param system    The line of music.
+    /// @param voice     One of the voices on the staff.
+    /// @param place     The place.
+    /// @param preferred The voice to choose if none has a symbol there.
+    /// @return A voice on the same staff.
+    int voiceAt(const System& system, int voice, const wxPoint2DDouble& place,
+                int preferred) const;
 
     /// @brief Finds a bar.
     /// @param system The line of music.
@@ -302,6 +327,33 @@ private:
     /// @brief Finds the room for the names before the staves.
     /// @return The width, including that for brace and bracket; 0 if there are no names.
     double namesWidth() const;
+
+    /// @brief Tells whether an instrument has several staves.
+    /// @param instrument The instrument.
+    /// @return True if it needs a brace.
+    bool hasBrace(const Instrument& instrument) const;
+
+    /// @brief Tells whether two voices are on the same staff.
+    /// @param a Index of a voice.
+    /// @param b Index of another or the same voice.
+    /// @return True if they are.
+    bool isSameStaff(int a, int b) const
+    {
+        return m_staves[static_cast<std::size_t>(a)] == m_staves[static_cast<std::size_t>(b)];
+    }
+
+    /// @brief Moves the rests of a bar out of the way of the other voice on their staff.
+    /// @param system    Contains the symbols, with their sides.
+    /// @param firstPart Index of the first symbol of the bar in System::parts.
+    void shiftRests(System& system, std::size_t firstPart) const;
+
+    /// @brief Tells on which side of its note a tie is.
+    /// @param placed The note.
+    /// @return True if it is above.
+    static bool isTieAbove(const PlacedPart& placed)
+    {
+        return placed.part.side == Side::Alone ? !placed.stemUp : placed.part.side == Side::Upper;
+    }
 
     /// @brief Finds the space between the names and the staves.
     /// @return The width.
@@ -473,6 +525,9 @@ private:
     Score m_score;                        ///< The score as it was arranged.
     std::vector<int> m_voices;            ///< See voices().
     std::vector<Instrument> m_instruments; ///< See instruments().
+    std::vector<int> m_staves;            ///< Index of the staff, by voice.
+    std::vector<bool> m_hasDynamicsAbove; ///< Whether loudness markings are above, by voice.
+    std::vector<std::vector<Side>> m_sides; ///< Where a voice makes room, by voice and event.
     bool m_hasHiddenVoices = false;       ///< Whether voices of the score are left out.
     Purpose m_purpose = Purpose::Editing; ///< What the layout is for.
     std::vector<System> m_systems;        ///< The lines of music.

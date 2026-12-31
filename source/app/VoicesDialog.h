@@ -50,6 +50,13 @@ private:
     /// @param row Index of the row.
     void addRow(std::size_t row);
 
+    /// @brief Allows only those voices to share a staff that have a free place above them.
+    void updateStaves();
+
+    /// @brief Puts the rows into another order. Voices that share a staff stay together.
+    /// @param order For each row afterwards, its index so far.
+    void rearrange(const std::vector<int>& order);
+
     /// @brief Does something that changes the rows, once the click has been handled.
     /// @param change Changes the plan and returns the row to focus afterwards.
     void later(const std::function<int()>& change);
@@ -58,6 +65,7 @@ private:
     wxScrolledWindow* m_list = nullptr;    ///< Holds the rows and scrolls them.
     wxFlexGridSizer* m_grid = nullptr;     ///< Arranges the rows within #m_list.
     std::vector<wxCheckBox*> m_boxes;      ///< Whether to show each voice.
+    std::vector<wxCheckBox*> m_shares;     ///< Whether each voice is on the staff above.
     std::vector<wxTextCtrl*> m_fields;     ///< The field for the name of each voice.
     std::vector<wxSlider*> m_volumes;      ///< The volume of each voice, in percent.
 };

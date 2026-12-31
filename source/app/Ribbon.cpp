@@ -627,6 +627,22 @@ void Ribbon::createScorePage()
               "Add, remove, reorder and name the voices, choose which ones are shown,\n"
               "and set their volumes",
               [this] { CallAfter(m_commands.editVoices); });
+    // Two notes on one staff, with their stems in different directions
+    addButton(voices, "Second voice", drawIcon([](wxGraphicsContext& gc, const wxColour& colour) {
+                  constexpr double sp = 5;
+                  gc.SetPen(wxPen(colour, 1));
+                  for (int line = 0; line < 5; ++line)
+                      gc.StrokeLine(2, 6 + line * sp, 30, 6 + line * sp);
+                  glyphs::setColour(gc, colour, sp);
+                  glyphs::noteHead(gc, 16, 13.5, sp, 4);
+                  glyphs::stem(gc, 16, 13.5, 1, sp, true, 4);
+                  glyphs::noteHead(gc, 16, 21, sp, 4);
+                  glyphs::stem(gc, 16, 21, 31, sp, false, 4);
+              }),
+              "Add a voice on the same staff as the selected one, from this bar on.\n"
+              "The stems of the upper voice go up, those of the lower one down",
+              [this] { m_editor.addSecondVoice(); }, {},
+              [this] { return m_editor.canAddSecondVoice(); });
 
     // One or several staves, seen from afar
     const auto stavesIcon = [this](int count) {

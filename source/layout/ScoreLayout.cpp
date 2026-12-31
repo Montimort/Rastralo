@@ -119,9 +119,40 @@ double accidentalSpace(const Part& part)
     return static_cast<double>(shown) * kAccidentalWidth;
 }
 
+/// @brief How a note of the lower voice makes room for one of the upper voice at the same time.
+struct Clash
+{
+    double shift = 0;         ///< How far the lower one moves to the right.
+    bool sharesHead = false;  ///< Whether both have a head in common instead.
+};
+
+/// @brief Compares notes of two voices on the same staff that start together.
+/// @param upper      Pitches of the upper voice, from low to high.
+/// @param upperValue Their length.
+/// @param lower      Pitches of the lower voice, from low to high.
+/// @param lowerValue Their length.
+/// @return What has to be done.
+Clash clashOf(const std::vector<Pitch>& upper, const NoteValue& upperValue,
+              const std::vector<Pitch>& lower, const NoteValue& lowerValue)
+{
+    const int distance = upper.front().step - lower.back().step;
+    if (distance >= 2)
+        return {};
+    // Whole and half notes have heads of their own.
+    const auto head = [](const NoteValue& value) { return std::min(value.denominator, 4); };
+    if (upper.front() == lower.back() && head(upperValue) == head(lowerValue)
+        && upperValue.dotted == lowerValue.dotted)
+        return {0, true};
+    const double wider =
+        upperValue.denominator == 1 || lowerValue.denominator == 1 ? 0.45 * kSpace : 0;
+    // Where the voices cross, the stems need some space between them.
+    return {(distance < 0 ? 1.5 : 1.25) * kSpace + wider, false};
+}
+
 /// @brief All parts of a measure starting at the same tick.
 struct Column
 {
+    std::map<std::size_t, Clash> clashes; ///< By index of the lower voice's part.
     std::size_t begin = 0;  ///< Index of the first part.
     std::size_t end = 0;    ///< Index behind the last part.
     double accidentals = 0; ///< Space left of the heads.
@@ -129,10 +160,14 @@ struct Column
 };
 
 /// @brief Groups the parts of a measure into columns and finds their natural widths.
+/// @param score   The score.
 /// @param measure The measure.
 /// @return The columns from left to right.
-std::vector<Column> buildColumns(const Measure& measure)
+std::vector<Column> buildColumns(const Score& score, const Measure& measure)
 {
+    const auto pitchesOf = [&](const Part& part) -> const std::vector<Pitch>& {
+        return score.voices[static_cast<std::size_t>(part.voice)].events[part.event].pitches;
+    };
     const std::vector<Part>& parts = measure.parts;
     const int measureEnd = *std::max_element(measure.ticks.begin(), measure.ticks.end());
     std::vector<Column> columns;
@@ -142,12 +177,27 @@ std::vector<Column> buildColumns(const Measure& measure)
         column.begin = begin;
         column.end = begin;
         bool dotted = false;
+        double shift = 0;
         for (; column.end < parts.size() && parts[column.end].tick == parts[begin].tick;
              ++column.end)
         {
             const Part& part = parts[column.end];
-            column.accidentals = std::max(column.accidentals, accidentalSpace(part));
+            double accidentals = accidentalSpace(part);
             dotted = dotted || part.value.dotted;
+            // The upper voice comes first.
+            const Part* upper = column.end > begin ? &parts[column.end - 1] : nullptr;
+            if (part.side == Side::Lower && upper && upper->side == Side::Upper
+                && upper->voice == part.voice - 1 && !pitchesOf(part).empty()
+                && !pitchesOf(*upper).empty())
+            {
+                const Clash clash =
+                    clashOf(pitchesOf(*upper), upper->value, pitchesOf(part), part.value);
+                column.clashes[column.end] = clash;
+                shift = std::max(shift, clash.shift);
+                if (accidentals > 0)
+                    accidentals += accidentalSpace(*upper);
+            }
+            column.accidentals = std::max(column.accidentals, accidentals);
         }
 
         const int next = column.end < parts.size() ? parts[column.end].tick : measureEnd;
@@ -162,7 +212,7 @@ std::vector<Column> buildColumns(const Measure& measure)
         else if (duration >= kTicksPerWhole / 8)
             spaces = 3.0;
         spaces += dotted ? 0.7 : 0.0;
-        column.notes = spaces * kSpace;
+        column.notes = spaces * kSpace + shift;
 
         begin = column.end;
         columns.push_back(column);
@@ -189,12 +239,13 @@ constexpr double kFermataWidth = 2.6 * kSpace;  ///< Width of a fermata.
 constexpr double kFermataHeight = 1.4 * kSpace; ///< Height of a fermata.
 
 /// @brief Calculates the natural width of the notes in a measure.
+/// @param score   The score.
 /// @param measure The measure.
 /// @return The width; an empty measure has some, too.
-double notesWidth(const Measure& measure)
+double notesWidth(const Score& score, const Measure& measure)
 {
     double width = kBarPadding;
-    for (const Column& column : buildColumns(measure))
+    for (const Column& column : buildColumns(score, measure))
         width += column.accidentals + column.notes;
     return std::max(width, 6 * kSpace);
 }
@@ -241,16 +292,22 @@ double ScoreLayout::naturalWidth(const Measure& measure, std::size_t number) con
             if (!isRepeat(mark) && !isEnding(mark))
                 marksWidth += kSignWidth
                               + static_cast<double>(std::strlen(markText(mark))) * 0.6 * kMarkSize;
-    return std::max(notesWidth(measure), marksWidth) + repeatWidth(number, Mark::RepeatStart)
+    return std::max(notesWidth(m_score, measure), marksWidth) + repeatWidth(number, Mark::RepeatStart)
            + repeatWidth(number, Mark::RepeatEnd);
+}
+
+bool ScoreLayout::hasBrace(const Instrument& instrument) const
+{
+    return m_staves[instrument.last] > m_staves[instrument.first];
 }
 
 double ScoreLayout::nameGap() const
 {
     // Brace and bracket are in between.
-    const bool hasBrace = m_instruments.size() < m_score.voices.size();
+    const bool hasBraces = std::any_of(m_instruments.begin(), m_instruments.end(),
+                                       [this](const Instrument& i) { return hasBrace(i); });
     const bool hasBracket = m_instruments.size() > 1;
-    return (hasBrace && hasBracket ? 3.5 : hasBrace ? 2.6 : hasBracket ? 1.6 : 1) * kSpace;
+    return (hasBraces && hasBracket ? 3.5 : hasBraces ? 2.6 : hasBracket ? 1.6 : 1) * kSpace;
 }
 
 double ScoreLayout::namesWidth() const
@@ -267,9 +324,21 @@ void ScoreLayout::drawNames(wxGraphicsContext& gc, const System& system) const
     const double right = system.left - nameGap();
     for (std::size_t v = 0; v < system.staffBottoms.size(); ++v)
         if (const std::string& name = m_score.voices[v].entry.name; !name.empty())
+        {
+            // Two names at the same staff stand below each other.
+            const auto hasName = [&](std::size_t other) {
+                return other < m_score.voices.size()
+                       && isSameStaff(static_cast<int>(v), static_cast<int>(other))
+                       && !m_score.voices[other].entry.name.empty();
+            };
+            const double height = kNameSize * kLineSpacing;
+            const double shift = v > 0 && hasName(v - 1) ? height / 2
+                                 : hasName(v + 1)        ? -height / 2
+                                                         : 0;
             drawText(gc, wxString::FromUTF8(name), right,
-                     system.staffBottoms[v] - 2 * kSpace - kNameSize * kLineSpacing / 2, kNameSize,
-                     1, right - kMargin, wxFontInfo().Family(wxFONTFAMILY_ROMAN), kInk);
+                     system.staffBottoms[v] - 2 * kSpace - height / 2 + shift, kNameSize, 1,
+                     right - kMargin, wxFontInfo().Family(wxFONTFAMILY_ROMAN), kInk);
+        }
 }
 
 const Event& ScoreLayout::eventOf(const Part& part) const
@@ -286,7 +355,7 @@ double ScoreLayout::yOf(const System& system, int voice, int step) const
 void ScoreLayout::placeMeasure(System& system, const Measure& measure, std::size_t number,
                                double x, double scale) const
 {
-    const std::vector<Column> columns = buildColumns(measure);
+    const std::vector<Column> columns = buildColumns(m_score, measure);
     const std::size_t firstPart = system.parts.size();
 
     std::vector<double> lefts;
@@ -304,6 +373,20 @@ void ScoreLayout::placeMeasure(System& system, const Measure& measure, std::size
             if (!pitches.empty())
                 placed.stemUp = pitches.front().step + pitches.back().step
                                 < 2 * (bottomLineStep(m_score.voices[placed.part.voice].clef) + 4);
+            if (placed.part.side != Side::Alone)
+                placed.stemUp = placed.part.side == Side::Upper;
+            if (const auto clash = column.clashes.find(i); clash != column.clashes.end())
+            {
+                PlacedPart& upper = system.parts.back();
+                placed.x += clash->second.shift;
+                placed.sharesHead = clash->second.sharesHead;
+                if (placed.sharesHead && upper.part.accidentals.front())
+                    placed.part.accidentals.back().reset();
+                // Accidentals are in the same order as the heads.
+                placed.accidentalShift = clash->second.shift;
+                upper.accidentalShift = accidentalSpace(placed.part);
+                upper.dotShift = clash->second.shift;
+            }
             system.parts.push_back(std::move(placed));
         }
         x += (column.accidentals + column.notes) * scale;
@@ -318,6 +401,8 @@ void ScoreLayout::placeMeasure(System& system, const Measure& measure, std::size
             if (measure.parts[columns[c].begin].tick >= endTick)
                 placed.end = lefts[c];
     }
+
+    shiftRests(system, firstPart);
 
     for (std::vector<std::size_t> group : beamGroups(m_score, measure))
     {
@@ -334,6 +419,38 @@ void ScoreLayout::placeMeasure(System& system, const Measure& measure, std::size
         placeTriplet(system, parts);
 }
 
+void ScoreLayout::shiftRests(System& system, std::size_t firstPart) const
+{
+    for (std::size_t i = firstPart; i < system.parts.size(); ++i)
+    {
+        PlacedPart& placed = system.parts[i];
+        const Part& part = placed.part;
+        if (part.side == Side::Alone || !eventOf(part).isRest())
+            continue;
+        const bool isUpper = part.side == Side::Upper;
+        const int direction = isUpper ? 1 : -1;
+        const int middle = bottomLineStep(m_score.voices[part.voice].clef) + 4;
+        // A whole rest hangs from its line, above the centre; a half rest sits on the centre.
+        const bool isBlock = part.value.denominator <= 2;
+        int shift = isUpper && part.value.denominator == 1 ? 2 : 4;
+        const int extent = isBlock && isUpper ? 0 : 3;
+        for (std::size_t j = firstPart; j < system.parts.size(); ++j)
+        {
+            const Part& other = system.parts[j].part;
+            const std::vector<Pitch>& pitches = eventOf(other).pitches;
+            const bool isTogether = other.tick < part.tick + part.value.ticks()
+                                    && part.tick < other.tick + other.value.ticks();
+            if (other.voice == part.voice || !isSameStaff(other.voice, part.voice)
+                || pitches.empty() || !isTogether)
+                continue;
+            const int closest = isUpper ? pitches.back().step : pitches.front().step;
+            shift = std::max(shift, direction * (closest - middle) + extent + 1);
+        }
+        shift += shift % 2; // the lines have to match
+        placed.restShift = direction * std::min(shift, 16);
+    }
+}
+
 void ScoreLayout::placeTriplet(System& system, const std::vector<std::size_t>& parts) const
 {
     const PlacedPart& first = system.parts[parts.front()];
@@ -348,6 +465,9 @@ void ScoreLayout::placeTriplet(System& system, const std::vector<std::size_t>& p
         if (!eventOf(system.parts[i].part).isRest())
             ++(system.parts[i].stemUp ? up : down);
     triplet.isAbove = up >= down;
+    for (const std::size_t i : parts)
+        if (const Side side = system.parts[i].part.side; side != Side::Alone)
+            triplet.isAbove = side == Side::Upper;
     const double side = triplet.isAbove ? -1.0 : 1.0;
     const auto outer = [&](double a, double b) {
         return triplet.isAbove ? std::min(a, b) : std::max(a, b);
@@ -425,7 +545,9 @@ void ScoreLayout::placeBeams(System& system, const std::vector<std::size_t>& gro
         high = std::max(high, pitches(i).back().step);
         shortest = std::max(shortest, part(i).part.value.denominator);
     }
-    const bool up = low + high < 2 * (bottomStep + 4);
+    const Side place = part(0).part.side;
+    const bool up =
+        place == Side::Alone ? low + high < 2 * (bottomStep + 4) : place == Side::Upper;
     const double side = up ? -1.0 : 1.0; // from the heads towards the beam
     const auto x = [&](std::size_t i) { return glyphs::stemX(part(i).x, kSpace, up); };
     const auto outerY = [&](std::size_t i) {
@@ -492,7 +614,18 @@ std::vector<ScoreLayout::StaffNeeds> ScoreLayout::staffNeeds(const System& syste
             needs.below = std::max(needs.below, *placed.beamedTip - 1.5 * kSpace);
         }
         if (event.isRest())
+        {
+            const double y = -(4 + placed.restShift) * kSpace / 2;
+            needs.above = std::max(needs.above, -y - 4 * kSpace);
+            needs.below = std::max(needs.below, y);
             continue;
+        }
+        if (placed.part.side != Side::Alone && placed.part.value.denominator > 1)
+        {
+            // Stems may lead away from the staff.
+            needs.above = std::max(needs.above, -stemTip(placed) - 5.5 * kSpace);
+            needs.below = std::max(needs.below, stemTip(placed) - 1.5 * kSpace);
+        }
         const int bottomStep = bottomLineStep(m_score.voices[placed.part.voice].clef);
         const int topStep = bottomStep + 8;
         needs.above = std::max(needs.above, (event.pitches.back().step - topStep) * kSpace / 2);
@@ -544,7 +677,26 @@ ScoreLayout::ScoreLayout(const Score& score, double width, Purpose purpose)
             m_instruments.push_back(*shown);
     }
 
+    m_staves = stavesOf(entriesOf(m_score.voices));
+    for (std::size_t v = 0; v < m_score.voices.size(); ++v)
+    {
+        // Those of two voices on a staff are on different sides of it.
+        const auto hasDynamics = [&](std::size_t voice) {
+            const std::vector<Event>& events = m_score.voices[voice].events;
+            return std::any_of(events.begin(), events.end(), [](const Event& event) {
+                return event.dynamic != Dynamic::None || event.hairpin != Hairpin::None;
+            });
+        };
+        m_hasDynamicsAbove.push_back(v + 1 < m_score.voices.size() && !startsStaff(v + 1)
+                                     && hasDynamics(v) && hasDynamics(v + 1));
+        m_sides.emplace_back(m_score.voices[v].events.size(), Side::Alone);
+    }
+
     std::vector<Measure> measures = buildMeasures(m_score);
+    for (const Measure& measure : measures)
+        for (const Part& part : measure.parts)
+            if (part.side != Side::Alone)
+                m_sides[static_cast<std::size_t>(part.voice)][part.event] = part.side;
     // Every sheet is as long as the score, even if only hidden voices play at the end.
     const int duration = score.duration();
     while (static_cast<int>(measures.size()) <= m_score.measureAt(duration))
@@ -621,7 +773,7 @@ ScoreLayout::ScoreLayout(const Score& score, double width, Purpose purpose)
             // Notes spread out if signs above the bar make it wider.
             const double notesLeft = x + repeatWidth(m, Mark::RepeatStart) * scale;
             const double notesRight = measureEnd - repeatWidth(m, Mark::RepeatEnd) * scale;
-            const double noteScale = (notesRight - notesLeft) / notesWidth(measures[m]);
+            const double noteScale = (notesRight - notesLeft) / notesWidth(m_score, measures[m]);
             placeMeasure(system, measures[m], m, notesLeft + kBarPadding * noteScale, noteScale);
             x = measureEnd;
             system.barlines.push_back(x);
@@ -648,18 +800,39 @@ ScoreLayout::ScoreLayout(const Score& score, double width, Purpose purpose)
             system.endingY = y + kSpace;
             y = system.endingY + kEndingHeight - kSpace; // there is space above the staff
         }
-        for (const StaffNeeds& needs : staffNeeds(system))
+        const std::vector<StaffNeeds> allNeeds = staffNeeds(system);
+        for (std::size_t v = 0; v < allNeeds.size();)
         {
-            const double below = needs.below;
-            y += 3 * kSpace + needs.above;
-            system.staffBottoms.push_back(y + 4 * kSpace);
-            y = system.staffBottoms.back() + below + 2.5 * kSpace;
-            // Below stems, ledger lines and ties
-            system.dynamicYs.push_back(system.staffBottoms.back()
-                                       + std::max(1.7 * kSpace, below + 1.5 * kSpace)
-                                       + 1.1 * kSpace);
-            if (needs.hasDynamics)
-                y = std::max(y, system.dynamicYs.back() + 1.2 * kSpace);
+            const std::size_t first = v;
+            double above = 0;
+            double below = 0;
+            bool hasDynamicsAbove = false;
+            bool hasDynamicsBelow = false;
+            do // all voices on the staff
+            {
+                above = std::max(above, allNeeds[v].above);
+                below = std::max(below, allNeeds[v].below);
+                (m_hasDynamicsAbove[v] ? hasDynamicsAbove : hasDynamicsBelow) |=
+                    allNeeds[v].hasDynamics;
+                ++v;
+            } while (v < allNeeds.size() && !startsStaff(v));
+
+            y += 3 * kSpace + above + (hasDynamicsAbove ? 2.4 * kSpace : 0);
+            const double staffTop = y;
+            const double staffBottom = staffTop + 4 * kSpace;
+            y = staffBottom + below + 2.5 * kSpace;
+            // Beyond stems, ledger lines and ties
+            const double dynamicsAbove = staffTop - above - 3.2 * kSpace;
+            const double dynamicsBelow =
+                staffBottom + std::max(1.7 * kSpace, below + 1.5 * kSpace) + 1.1 * kSpace;
+            for (std::size_t voice = first; voice < v; ++voice)
+            {
+                system.staffBottoms.push_back(staffBottom);
+                system.dynamicYs.push_back(m_hasDynamicsAbove[voice] ? dynamicsAbove
+                                                                     : dynamicsBelow);
+            }
+            if (hasDynamicsBelow)
+                y = std::max(y, dynamicsBelow + 1.2 * kSpace);
         }
         y += 2 * kSpace;
         system.bottom = y;
@@ -694,6 +867,56 @@ std::optional<ScoreLayout::Moment> ScoreLayout::momentAt(int time) const
             isNote = !eventOf(placed.part).isRest();
         }
     return moment;
+}
+
+int ScoreLayout::voiceAt(const System& system, int voice, const wxPoint2DDouble& place,
+                         int preferred) const
+{
+    // Each symbol is taken for a rectangle that includes its stem.
+    std::map<int, double> distances;
+    for (const PlacedPart& placed : system.parts)
+    {
+        const Part& part = placed.part;
+        if (!isSameStaff(part.voice, voice) || placed.isJoined
+            || (part.isHidden && part.side == Side::Alone))
+            continue;
+        const std::vector<Pitch>& pitches = eventOf(part).pitches;
+        const double bottom = system.staffBottoms[part.voice];
+        double from = 0;
+        double to = 0;
+        if (pitches.empty())
+        {
+            const double y = bottom - (4 + placed.restShift) * kSpace / 2;
+            from = y - 1.5 * kSpace;
+            to = y + 1.5 * kSpace;
+        }
+        else
+        {
+            const double tip = bottom + stemTip(placed);
+            const double low = yOf(system, part.voice, pitches.front().step);
+            const double high = yOf(system, part.voice, pitches.back().step);
+            const bool hasStem = part.value.denominator > 1;
+            from = (hasStem && placed.stemUp ? tip : high) - 0.5 * kSpace;
+            to = (hasStem && !placed.stemUp ? tip : low) + 0.5 * kSpace;
+        }
+        const double dx = std::max(0.0, std::abs(place.m_x - placed.x) - 0.65 * kSpace);
+        const double dy = std::max({0.0, from - place.m_y, place.m_y - to});
+        const double distance = std::hypot(dx, dy);
+        const auto entry = distances.try_emplace(part.voice, distance).first;
+        entry->second = std::min(entry->second, distance);
+    }
+    const bool isPreferredHere = isSameStaff(preferred, voice);
+    int best = isPreferredHere ? preferred : voice;
+    double limit = isPreferredHere ? 1.2 * kSpace : m_width;
+    if (const auto found = distances.find(best); found != distances.end())
+        limit = std::min(limit, found->second);
+    for (const auto& [other, distance] : distances)
+        if (distance < limit)
+        {
+            best = other;
+            limit = distance;
+        }
+    return best;
 }
 
 double ScoreLayout::leftOf(const System& system, std::size_t bar) const
@@ -811,9 +1034,11 @@ void ScoreLayout::drawJoinedRests(wxGraphicsContext& gc, const System& system,
     for (const JoinedRest& rest : system.joinedRests)
         for (std::size_t v = 0; v < system.staffBottoms.size(); ++v)
         {
+            if (!startsStaff(v))
+                continue;
             wxColour colour = kInk;
             for (const PlacedPart& placed : system.parts)
-                if (placed.isJoined && placed.part.voice == static_cast<int>(v)
+                if (placed.isJoined && isSameStaff(placed.part.voice, static_cast<int>(v))
                     && placed.x > rest.left && placed.x < rest.right && colour == kInk)
                     colour = colourOf(placed.part, highlights);
             glyphs::joinedRest(gc, rest.left + kBarPadding, rest.right - kBarPadding,
@@ -840,10 +1065,10 @@ void ScoreLayout::drawSystem(wxGraphicsContext& gc, std::size_t index,
     const double right = isEnd ? thickLeft : system.right;
 
     gc.SetPen(wxPen(wxColour(90, 90, 90), 1));
-    for (double staffBottom : system.staffBottoms)
-        for (int line = 0; line < 5; ++line)
-            gc.StrokeLine(system.left, staffBottom - line * kSpace, right,
-                          staffBottom - line * kSpace);
+    for (std::size_t v = 0; v < system.staffBottoms.size(); ++v)
+        for (int line = 0; line < 5 && startsStaff(v); ++line)
+            gc.StrokeLine(system.left, system.staffBottoms[v] - line * kSpace, right,
+                          system.staffBottoms[v] - line * kSpace);
 
     gc.SetPen(wxPen(kInk, 1));
     gc.StrokeLine(system.left, top, system.left, bottom);
@@ -862,7 +1087,7 @@ void ScoreLayout::drawSystem(wxGraphicsContext& gc, std::size_t index,
     if (hasBracket)
         glyphs::bracket(gc, system.left - 0.4 * kSpace, top, bottom, kSpace);
     for (const Instrument& instrument : m_instruments)
-        if (instrument.last > instrument.first)
+        if (hasBrace(instrument))
             glyphs::brace(gc, system.left - (hasBracket ? 1.3 : 0.4) * kSpace,
                           system.staffBottoms[instrument.first] - 4 * kSpace,
                           system.staffBottoms[instrument.last], kSpace);
@@ -873,6 +1098,8 @@ void ScoreLayout::drawSystem(wxGraphicsContext& gc, std::size_t index,
     glyphs::setColour(gc, kInk, kSpace);
     for (std::size_t v = 0; v < system.staffBottoms.size(); ++v)
     {
+        if (!startsStaff(v))
+            continue;
         glyphs::clef(gc, system.left + 2 * kSpace, system.staffBottoms[v], kSpace,
                      m_score.voices[v].clef);
         glyphs::keySignature(gc, system.left + kClefWidth, system.staffBottoms[v], kSpace,
@@ -890,7 +1117,14 @@ void ScoreLayout::drawSystem(wxGraphicsContext& gc, std::size_t index,
         const Part& part = system.parts[i].part;
         if (system.parts[i].isJoined)
             continue;
-        drawPart(gc, system, i, colourOf(part, highlights));
+        wxColour colour = colourOf(part, highlights);
+        if (part.isHidden && colour == kInk)
+        {
+            if (m_purpose == Purpose::Print || part.side == Side::Alone)
+                continue;
+            colour = kHint;
+        }
+        drawPart(gc, system, i, colour);
     }
 
     glyphs::setColour(gc, kInk, kSpace);
@@ -1142,9 +1376,14 @@ void ScoreLayout::drawPart(wxGraphicsContext& gc, const System& system, std::siz
 
     if (event.isRest())
     {
-        glyphs::rest(gc, x, stepY(middleStep), kSpace, denominator);
+        const int centre = middleStep + placed.restShift;
+        glyphs::rest(gc, x, stepY(centre), kSpace, denominator);
         if (part.value.dotted)
-            glyphs::dot(gc, x + 1.2 * kSpace, stepY(middleStep + 1), kSpace);
+            glyphs::dot(gc, x + 1.2 * kSpace, stepY(centre + 1), kSpace);
+        // Whole and half rests can only be told apart by a line.
+        const int line = denominator == 1 ? centre + 2 : centre;
+        if (denominator <= 2 && std::abs(line - middleStep) > 4)
+            gc.StrokeLine(x - 1.1 * kSpace, stepY(line), x + 1.1 * kSpace, stepY(line));
         return;
     }
 
@@ -1169,7 +1408,7 @@ void ScoreLayout::drawPart(wxGraphicsContext& gc, const System& system, std::siz
     for (int step = bottomStep + 10; step <= high; step += 2)
         ledger(step);
 
-    double accidentalX = leftmost - 1.35 * kSpace;
+    double accidentalX = leftmost - 1.35 * kSpace - placed.accidentalShift;
     int lastDotStep = -1;
     for (std::size_t i = 0; i < count; ++i)
     {
@@ -1182,12 +1421,15 @@ void ScoreLayout::drawPart(wxGraphicsContext& gc, const System& system, std::siz
             glyphs::accidental(gc, accidentalX, y, kSpace, *part.accidentals[i]);
             accidentalX -= kAccidentalWidth;
         }
-        if (part.value.dotted)
+        const bool isShared = placed.sharesHead && i + 1 == count; // has the dot of the other one
+        if (part.value.dotted && !isShared)
         {
             // Dots belong in a space, never on a line.
-            const int dotStep = (step - bottomStep) % 2 == 0 ? step + 1 : step;
+            const int space = part.side == Side::Lower ? -1 : 1;
+            const int dotStep = (step - bottomStep) % 2 == 0 ? step + space : step;
             if (dotStep != lastDotStep)
-                glyphs::dot(gc, rightmost + 1.2 * kSpace, stepY(dotStep), kSpace);
+                glyphs::dot(gc, rightmost + 1.2 * kSpace + placed.dotShift, stepY(dotStep),
+                            kSpace);
             lastDotStep = dotStep;
         }
     }
@@ -1222,9 +1464,13 @@ void ScoreLayout::drawTies(wxGraphicsContext& gc, const System& system, std::siz
     const std::vector<Event>& events = m_score.voices[part.voice].events;
     const Event& event = events[part.event];
 
+    const bool isAbove = isTieAbove(placed);
+    // Clear of the stem, if that is on the same side
+    const double inset = (isAbove == placed.stemUp ? 0.8 : 0.4) * kSpace;
+
     // To the next part, or to/from the system edge when it wraps.
     const auto tie = [&](double from, double to, double y) {
-        const double side = placed.stemUp ? 1.0 : -1.0;
+        const double side = isAbove ? -1.0 : 1.0;
         const double start = y + side * 0.7 * kSpace;
         wxGraphicsPath path = gc.CreatePath();
         path.MoveToPoint(from, start);
@@ -1243,11 +1489,11 @@ void ScoreLayout::drawTies(wxGraphicsContext& gc, const System& system, std::siz
         const Pitch& pitch = event.pitches[i];
         const double y = yOf(system, part.voice, pitch.step);
         if (part.tiedToNext || isTiedFromPrevious(events, part.event + 1, pitch))
-            tie(headX[i] + 0.4 * kSpace,
-                next != system.parts.end() ? next->x - 0.4 * kSpace : system.right, y);
+            tie(headX[i] + inset,
+                next != system.parts.end() ? next->x - inset : system.right, y);
         if (isFirstOfSystem
             && (part.continuation || isTiedFromPrevious(events, part.event, pitch)))
-            tie(placed.left - 0.6 * kSpace, headX[i] - 0.4 * kSpace, y);
+            tie(placed.left - 0.6 * kSpace, headX[i] - inset, y);
     }
 }
 
@@ -1257,7 +1503,7 @@ std::vector<wxPoint2DDouble> ScoreLayout::outline(const PlacedPart& placed, bool
     const Event& event = eventOf(part);
     const double side = above ? -1.0 : 1.0;
     if (event.isRest())
-        return {{placed.x, -2 * kSpace + side * 1.5 * kSpace}};
+        return {{placed.x, -(4 + placed.restShift) * kSpace / 2 + side * 1.5 * kSpace}};
 
     const int bottomStep = bottomLineStep(m_score.voices[part.voice].clef);
     const int step = above ? event.pitches.back().step : event.pitches.front().step;
@@ -1269,7 +1515,7 @@ std::vector<wxPoint2DDouble> ScoreLayout::outline(const PlacedPart& placed, bool
         points.emplace_back(placed.x - 1.35 * kSpace, headY + side * 1.35 * kSpace);
     if (placed.stemUp == above && part.value.denominator > 1)
         points.emplace_back(glyphs::stemX(placed.x, kSpace, above), stemTip(placed));
-    if (placed.stemUp != above && (part.tiedToNext || !event.ties.empty()))
+    if (isTieAbove(placed) == above && (part.tiedToNext || !event.ties.empty()))
         for (const double x : {placed.x + kSpace, placed.end - kSpace})
             points.emplace_back(x, headY + side * 1.5 * kSpace);
     return points;
@@ -1316,13 +1562,16 @@ void ScoreLayout::placeSlurs(System& system, const std::vector<std::vector<Slur>
             // the stems in this system, so that it does not change sides on the way.
             const std::vector<Event>& events = m_score.voices[v].events;
             const int middle = bottomLineStep(m_score.voices[v].clef) + 4;
-            const bool above = std::any_of(
+            bool above = std::any_of(
                 events.begin() + static_cast<std::ptrdiff_t>(slur.first),
                 events.begin() + static_cast<std::ptrdiff_t>(slur.last) + 1,
                 [middle](const Event& event) {
                     return !event.isRest()
                            && event.pitches.front().step + event.pitches.back().step >= 2 * middle;
                 });
+            for (std::size_t event = slur.first; event <= slur.last; ++event)
+                if (m_sides[v][event] != Side::Alone)
+                    above = m_sides[v][event] == Side::Upper;
             const double side = above ? -1.0 : 1.0;
             const double gap = 0.45 * kSpace;
             std::vector<wxPoint2DDouble> points;
@@ -1386,29 +1635,32 @@ double ScoreLayout::freeAbove(const System& system, int voice, double left, doub
     double top = -4 * kSpace;
     const auto overlaps = [&](double from, double to) { return from < right && to > left; };
     for (const PlacedPart& placed : system.parts)
-        if (placed.part.voice == voice && !placed.isJoined
+        if (isSameStaff(placed.part.voice, voice) && !placed.isJoined
+            && !placed.part.isHidden
             && overlaps(placed.x - 1.6 * kSpace, placed.x + 1.6 * kSpace))
             for (const wxPoint2DDouble& point : outline(placed, true))
                 top = std::min(top, point.m_y);
     for (const Beam& beam : system.beams)
-        if (beam.voice == voice && beam.stemUp && overlaps(beam.left, beam.right))
+        if (isSameStaff(beam.voice, voice) && beam.stemUp && overlaps(beam.left, beam.right))
             top = std::min({top, beam.leftY, beam.rightY});
     for (const PlacedTriplet& triplet : system.triplets)
-        if (triplet.voice == voice && triplet.isAbove && overlaps(triplet.left, triplet.right))
+        if (isSameStaff(triplet.voice, voice) && triplet.isAbove
+            && overlaps(triplet.left, triplet.right))
             top = std::min(top, triplet.y - kTripletHalf);
     for (const PlacedSlur& slur : system.slurs)
-        if (slur.voice == voice && overlaps(slur.left, slur.right))
+        if (isSameStaff(slur.voice, voice) && overlaps(slur.left, slur.right))
             for (int i = 0; i <= 8; ++i)
             {
                 const double x = std::clamp(left + (right - left) * i / 8, slur.left, slur.right);
                 top = std::min(top, slur.yAt(x) - 0.3 * kSpace);
             }
     for (const PlacedFermata& fermata : system.fermatas)
-        if (fermata.voice == voice
+        if (isSameStaff(fermata.voice, voice)
             && overlaps(fermata.x - kFermataWidth / 2, fermata.x + kFermataWidth / 2))
             top = std::min(top, fermata.y - kFermataHeight);
     for (const PlacedText& text : system.texts)
-        if (text.voice == voice && overlaps(text.left, text.left + text.width))
+        if (text.voice >= 0 && isSameStaff(text.voice, voice)
+            && overlaps(text.left, text.left + text.width))
             top = std::min(top, text.y - kTextRow / 2);
     return top;
 }
@@ -1418,6 +1670,14 @@ void ScoreLayout::placeAnnotations(System& system) const
     for (const PlacedPart& placed : system.parts)
         if (placed.part.isLast && eventOf(placed.part).hasFermata)
         {
+            // Both voices on a staff wait at the same one.
+            const bool isThere = std::any_of(
+                system.fermatas.begin(), system.fermatas.end(), [&](const PlacedFermata& other) {
+                    return isSameStaff(other.voice, placed.part.voice)
+                           && std::abs(other.x - placed.x) < 2 * kSpace;
+                });
+            if (isThere)
+                continue;
             const double half = kFermataWidth / 2;
             const double top =
                 freeAbove(system, placed.part.voice, placed.x - half, placed.x + half);
@@ -1425,7 +1685,7 @@ void ScoreLayout::placeAnnotations(System& system) const
                 {placed.part.voice, placed.part.event, placed.x, top - 0.5 * kSpace});
         }
     const double available = system.right - system.contentLeft;
-    for (const PlacedPart& placed : system.parts)
+    const auto placeText = [&](const PlacedPart& placed) {
         if (const Event& event = eventOf(placed.part);
             !placed.part.continuation && !event.text.empty())
         {
@@ -1439,6 +1699,12 @@ void ScoreLayout::placeAnnotations(System& system) const
                      - 0.2 * kSpace - kTextRow / 2;
             system.texts.push_back(std::move(text));
         }
+    };
+    // Of two voices on a staff, the text of the upper one is above that of the lower one.
+    for (const bool isFirst : {false, true})
+        for (const PlacedPart& placed : system.parts)
+            if (startsStaff(static_cast<std::size_t>(placed.part.voice)) == isFirst)
+                placeText(placed);
 }
 
 double ScoreLayout::placeSigns(System& system) const

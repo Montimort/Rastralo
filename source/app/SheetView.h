@@ -110,7 +110,8 @@ private:
         std::optional<wxRect> frame; ///< The frame, once the mouse has moved far enough.
     };
 
-    /// @brief Finds the closest staff.
+    /// @brief Finds the closest staff. If two voices share it, the one with a symbol there counts,
+    ///        or else the active one.
     /// @param place A place on a page.
     /// @return A staff of the same page. Every page has at least one.
     Staff nearestStaff(const Place& place) const;

@@ -493,6 +493,13 @@ SheetView::Staff SheetView::nearestStaff(const Place& place) const
             }
         }
     }
+    if (nearest.system)
+    {
+        // Two voices may share the staff.
+        nearest.index = m_pages.music().voiceAt(*nearest.system, nearest.index, place.inMusic,
+                                                m_pages.music().staffOf(m_editor.voice()));
+        nearest.voice = m_pages.music().voices()[static_cast<std::size_t>(nearest.index)];
+    }
     return nearest;
 }
 

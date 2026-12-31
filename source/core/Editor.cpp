@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <numeric>
 #include <utility>
 
 namespace
@@ -285,13 +286,54 @@ void Editor::addVoice()
     setPosition(static_cast<int>(m_state.score.voices.size()) - 1, 0);
 }
 
+bool Editor::canAddSecondVoice() const
+{
+    const std::vector<Voice>& voices = m_state.score.voices;
+    const auto active = static_cast<std::size_t>(m_state.voice);
+    return voices.size() < static_cast<std::size_t>(kMaxVoices)
+           && !voices[active].entry.sharesStaff
+           && (active + 1 == voices.size() || !voices[active + 1].entry.sharesStaff);
+}
+
+void Editor::addSecondVoice()
+{
+    if (!canAddSecondVoice())
+        return;
+    const int measure = currentMeasure();
+    checkpoint();
+    Voice added;
+    added.clef = m_state.score.voices[m_state.voice].clef;
+    added.entry.sharesStaff = true;
+    m_state.others.clear(); // the voices below are at other places now
+    m_state.corner.reset();
+    m_state.score.voices.insert(m_state.score.voices.begin() + m_state.voice + 1,
+                                std::move(added));
+    startAtMeasure(m_state.voice + 1, measure);
+}
+
+void Editor::rearrange(const std::vector<int>& order)
+{
+    const std::vector<VoiceEntry> entries = rearranged(voiceEntries(), order);
+    std::vector<Voice> voices;
+    voices.reserve(order.size());
+    for (std::size_t v = 0; v < order.size(); ++v)
+    {
+        voices.push_back(std::move(m_state.score.voices[static_cast<std::size_t>(order[v])]));
+        voices.back().entry = entries[v];
+    }
+    m_state.score.voices = std::move(voices);
+}
+
 void Editor::removeVoice()
 {
     if (m_state.score.voices.size() <= 1)
         return;
     const int time = cursorTime();
     checkpoint();
-    m_state.score.voices.erase(m_state.score.voices.begin() + m_state.voice);
+    std::vector<int> order(m_state.score.voices.size());
+    std::iota(order.begin(), order.end(), 0);
+    order.erase(order.begin() + m_state.voice);
+    rearrange(order);
     const int voice = shownVoiceNear(std::max(0, m_state.voice - 1));
     m_state.score.voices[voice].entry.isShown = true; // if only hidden ones are left
     setPosition(voice, cursorAt(voice, time));
@@ -309,12 +351,15 @@ void Editor::moveVoice(int delta)
     if (target == m_state.voice)
         return;
     checkpoint();
-    const auto from = m_state.score.voices.begin() + m_state.voice;
-    const auto to = m_state.score.voices.begin() + target;
+    std::vector<int> order(m_state.score.voices.size());
+    std::iota(order.begin(), order.end(), 0);
+    const auto from = order.begin() + m_state.voice;
+    const auto to = order.begin() + target;
     if (from < to)
         std::rotate(from, from + 1, to + 1);
     else
         std::rotate(to, from, from + 1);
+    rearrange(order);
     m_state.others.clear(); // the voices between them are different ones now
     m_state.corner.reset();
     m_state.voice = target;
@@ -1534,10 +1579,7 @@ void Editor::toggleMark(Mark mark)
 
 std::vector<VoiceEntry> Editor::voiceEntries() const
 {
-    std::vector<VoiceEntry> entries;
-    for (const Voice& voice : m_state.score.voices)
-        entries.push_back(voice.entry);
-    return entries;
+    return entriesOf(m_state.score.voices);
 }
 
 void Editor::setVoices(const std::vector<VoicePlan>& plan)
@@ -1561,13 +1603,16 @@ void Editor::setVoices(const std::vector<VoicePlan>& plan)
             kept[index] = true;
         }
     }
+    std::vector<VoiceEntry> entries;
+    entries.reserve(plan.size());
+    for (const VoicePlan& voice : plan)
+        entries.push_back(voice.entry);
+    tidyStaves(entries);
     // Nothing to do if the voices only keep their places and their entries.
     const bool isSame =
-        plan.size() == m_state.score.voices.size()
-        && std::equal(plan.begin(), plan.end(), m_state.score.voices.begin(),
-                      [i = 0](const VoicePlan& voice, const Voice& old) mutable {
-                          return voice.from == i++ && voice.entry == old.entry;
-                      });
+        entries == voiceEntries()
+        && std::all_of(plan.begin(), plan.end(),
+                       [i = 0](const VoicePlan& voice) mutable { return voice.from == i++; });
     if (isSame)
         return;
 
@@ -1582,8 +1627,9 @@ void Editor::setVoices(const std::vector<VoicePlan>& plan)
             active = static_cast<int>(voices.size());
         const auto from = static_cast<std::size_t>(voice.from);
         voices.push_back(voice.from < 0 ? Voice{Clef::Bass, {}} : m_state.score.voices[from]);
-        voices.back().entry = voice.entry;
+        voices.back().entry = entries[voices.size() - 1];
     }
+    tidyStaves(voices); // for the clefs
     m_state.score.voices = std::move(voices);
     // The voices at the other places are different ones now.
     m_state.others.clear();
@@ -1604,6 +1650,7 @@ void Editor::setVoiceEntries(const std::vector<VoiceEntry>& entries)
     checkpoint();
     for (std::size_t v = 0; v < voices.size(); ++v)
         voices[v].entry = entries[v];
+    tidyStaves(voices);
     std::vector<VoiceSelection>& others = m_state.others;
     others.erase(std::remove_if(others.begin(), others.end(),
                                 [&](const VoiceSelection& s) {
@@ -1679,7 +1726,10 @@ void Editor::setClef(Clef clef)
     if (clef == m_state.score.voices[m_state.voice].clef)
         return;
     checkpoint();
-    m_state.score.voices[m_state.voice].clef = clef;
+    const std::vector<int> staves = stavesOf(voiceEntries());
+    for (std::size_t v = 0; v < staves.size(); ++v)
+        if (staves[v] == staves[static_cast<std::size_t>(m_state.voice)])
+            m_state.score.voices[v].clef = clef;
     notify();
 }
 
@@ -1854,6 +1904,7 @@ void Editor::load(Score score)
     m_redo.clear();
     m_state = State{};
     m_state.score = std::move(score);
+    tidyStaves(m_state.score.voices);
     m_state.voice = shownVoiceNear(0);
     m_state.score.voices[m_state.voice].entry.isShown = true; // at least one always is
     m_state.revision = ++m_lastRevision;
