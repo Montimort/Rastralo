@@ -1,4 +1,5 @@
 # Rastralo
+<<<<<<< HEAD
 
 A small desktop editor for sheet music, for Linux and Windows. Write a score for one instrument or
 a whole orchestra, listen to it, and print it or save it as PDF. It is free and open source.
@@ -272,3 +273,6 @@ FreePats. Their licences are in [licenses.txt](licenses.txt). The About button o
 shows them, too, along with the version of Rastralo. On Linux, PDF export uses
 the Cairo library of the system. On Windows, it uses the printer "Microsoft Print to PDF", which is
 a part of Windows.
+=======
+A small desktop editor for sheet music, for Linux and Windows. Write a score for one instrument or a whole orchestra, listen to it, and print it or save it as PDF. It is free and open source.
+>>>>>>> origin/main
