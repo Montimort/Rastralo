@@ -775,3 +775,34 @@ TEST(PageLayoutTest, Instruments)
     score.voices[1].entry.isShown = true;
     EXPECT_EQ(of(score), (Instruments{{0, 1}}));
 }
+
+TEST(PageLayoutTest, MomentsOfPlayback)
+{
+    // Quarter notes above a half note and a rest
+    Score score = scoreWith(100);
+    score.voices.push_back({Clef::Bass, {{{Pitch{14, 0}}, {2, false}}, {{}, {2, false}}}});
+    const PageLayout pages(score);
+    const ScoreLayout& music = pages.music();
+    ASSERT_GT(music.systems().size(), 1u);
+
+    const auto first = music.momentAt(0);
+    ASSERT_TRUE(first);
+    EXPECT_EQ(first->system, 0u);
+    EXPECT_EQ(music.momentAt(47), first);
+    const auto second = music.momentAt(48);
+    ASSERT_TRUE(second);
+    EXPECT_GT(second->x, first->x);
+    EXPECT_EQ(music.momentAt(-1), std::nullopt);
+    EXPECT_EQ(music.momentAt(1000000)->system, music.systems().size() - 1);
+
+    // Always at a note, and never backwards
+    ScoreLayout::Moment last = *first;
+    for (int time = 0; time < 100 * 48; time += 48)
+    {
+        const auto moment = music.momentAt(time);
+        ASSERT_TRUE(moment);
+        EXPECT_TRUE(moment->system > last.system || time == 0 || moment->x > last.x) << time;
+        last = *moment;
+    }
+    EXPECT_FALSE(PageLayout{Score{}}.music().momentAt(-1));
+}

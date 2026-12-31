@@ -57,6 +57,10 @@ public:
     /// @return True until the last note ends or stopPlayback() is called.
     bool isPlayingBack() const { return m_playingBack; }
 
+    /// @brief Tells how far the playback has come.
+    /// @return Time in ticks from its start.
+    int playbackTime() const { return m_playedTime; }
+
     /// @brief Changes the volume, also of what is sounding already.
     /// @param volume From 0 to 1.
     void setVolume(float volume) { m_volume = volume; }
@@ -116,6 +120,7 @@ private:
     std::size_t m_nextStep = 0;             ///< Index of the first step still to come.
     std::vector<TempoChange> m_tempos;      ///< Tempos of the playback, sorted by time.
     double m_time = 0;                      ///< Current time of the playback, in ticks.
+    std::atomic<int> m_playedTime{0};       ///< The same in whole ticks, for other threads.
     std::atomic<bool> m_playingBack{false}; ///< Whether a playback is running.
     float m_gain = 1;                       ///< Below 1 while many notes would be too loud.
     std::atomic<float> m_volume{1};         ///< From 0 to 1.

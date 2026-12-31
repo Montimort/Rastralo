@@ -223,7 +223,7 @@ private:
     AudioPlayer m_audio;                         ///< Plays single notes and the score.
     SoundSettings m_sound;                       ///< When and how to play.
     std::vector<PlayedSection> m_playedSections; ///< The parts of the score being played.
-    wxTimer m_playbackTimer;                     ///< Notices the end of the playback.
+    wxTimer m_playbackTimer;                     ///< Follows the playback on the sheet.
     Backup m_backup;                             ///< A copy of the score, unless it is saved.
     std::optional<int> m_backupRevision;         ///< Which state it has; none without a copy.
     wxTimer m_backupTimer;                       ///< Tells when to write the next one.

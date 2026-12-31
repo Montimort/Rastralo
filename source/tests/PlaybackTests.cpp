@@ -336,6 +336,20 @@ TEST(PlaybackTest, Fermatas)
     EXPECT_EQ(tempos(score, 0, true), (Tempos{{0, 100}, {48, 50}, {96, 100}}));
 }
 
+TEST(PlaybackTest, PlaceInTheScore)
+{
+    // The first two bars are played twice.
+    Score score = bars(3);
+    score.marks[1] = {Mark::RepeatEnd};
+    const auto sections = planPlayback(score, 96, {}).sections;
+    EXPECT_EQ(scoreTimeAt(sections, 0), 96);
+    EXPECT_EQ(scoreTimeAt(sections, 287), 383);
+    EXPECT_EQ(scoreTimeAt(sections, 288), 0);
+    EXPECT_EQ(scoreTimeAt(sections, 288 + 384), 384);
+    EXPECT_EQ(scoreTimeAt(sections, 10000), 575); // the last note fades out
+    EXPECT_EQ(scoreTimeAt({}, 0), std::nullopt);
+}
+
 TEST(PlaybackTest, Triplets)
 {
     // Three eighths in the time of two, next to a voice with quarter notes

@@ -261,3 +261,16 @@ TEST_F(PianoSynthTest, ManyVoicesAreTurnedDown)
     fresh.startPlayback({{0, 48, 60, 0, 0.6f}}, {});
     EXPECT_NEAR(after, peak(render(fresh, 0.5)), 0.02);
 }
+
+TEST_F(PianoSynthTest, TellsHowFarItIs)
+{
+    // At 120 quarter notes per minute, a second has 96 ticks.
+    synth.startPlayback({{0, 192, 60, 0, 0.6f}}, {{0, 120}, {96, 60}});
+    EXPECT_EQ(synth.playbackTime(), 0);
+    render(synth, 0.5);
+    EXPECT_NEAR(synth.playbackTime(), 48, 1);
+    render(synth, 1.5);
+    EXPECT_NEAR(synth.playbackTime(), 144, 1); // slower in the second half
+    synth.startPlayback({{0, 192, 60, 0, 0.6f}}, {{0, 120}});
+    EXPECT_EQ(synth.playbackTime(), 0);
+}

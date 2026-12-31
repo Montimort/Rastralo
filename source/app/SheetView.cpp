@@ -24,6 +24,7 @@ constexpr int kZoomSteps[] = {Zoom::kMin, 67, 75, 90, 100, 110, 125, 150, 175, 2
 constexpr int kMinFit = 10;
 
 const wxColour kDesk(224, 226, 229);       ///< Colour around the pages.
+const wxColour kPlayed(255, 226, 130);     ///< Colour behind the notes being played.
 const wxColour kPageBorder(184, 187, 192); ///< Colour of the edge of a page.
 
 /// @brief Colour of the cursor while input changes the selected notes.
@@ -69,11 +70,72 @@ SheetView::SheetView(wxWindow* parent, Editor& editor)
 void SheetView::updateLayout(bool scrollToCursor)
 {
     m_pages = PageLayout(m_editor.score(), ScoreLayout::Purpose::Editing);
+    m_played = m_playedTime ? m_pages.music().momentAt(*m_playedTime) : std::nullopt;
     m_pixelsPerPoint = wantedPixelsPerPoint(); // the paper may have changed
     updateVirtualSize();
     if (scrollToCursor)
         showCaret();
     Refresh();
+}
+
+void SheetView::showPlayback(std::optional<int> time)
+{
+    if (time == m_playedTime)
+        return;
+    const std::optional<ScoreLayout::Moment> before = m_played;
+    const bool isStart = !m_playedTime;
+    m_playedTime = time;
+    m_played = time ? m_pages.music().momentAt(*time) : std::nullopt;
+    if (m_played == before)
+        return;
+
+    const wxRect view(CalcUnscrolledPosition(wxPoint(0, 0)), GetClientSize());
+    const auto refresh = [&](const ScoreLayout::Moment& moment) {
+        const wxRect area = playedRect(moment);
+        RefreshRect(wxRect(CalcScrolledPosition(area.GetTopLeft()), area.GetSize()).Inflate(2));
+    };
+    if (before)
+        refresh(*before);
+    if (!m_played)
+        return;
+    if (isStart || (before && playedRect(*before).Intersects(view)))
+        showPlayed(*m_played, isStart || !before || before->system != m_played->system);
+    refresh(*m_played);
+}
+
+wxRect2DDouble SheetView::playedArea(const ScoreLayout::Moment& moment) const
+{
+    const ScoreLayout::System& system = m_pages.music().systems()[moment.system];
+    const double top = system.staffBottoms.front() - 5.5 * kSpace;
+    const double bottom = system.staffBottoms.back() + 1.5 * kSpace;
+    return {moment.x - 1.2 * kSpace, top, 2.4 * kSpace, bottom - top};
+}
+
+wxRect SheetView::playedRect(const ScoreLayout::Moment& moment) const
+{
+    const wxRect2DDouble area = playedArea(moment);
+    const std::size_t page = m_pages.pageOf(moment.system);
+    const auto toPixels = [&](const wxPoint2DDouble& place) {
+        const wxPoint2DDouble onPage = m_pages.toPage(page, place) * pixelsPerUnit();
+        return pageRect(page).GetTopLeft() + wxPoint(wxRound(onPage.m_x), wxRound(onPage.m_y));
+    };
+    return {toPixels(area.GetLeftTop()), toPixels(area.GetRightBottom())};
+}
+
+void SheetView::showPlayed(const ScoreLayout::Moment& moment, bool isNewSystem)
+{
+    const wxRect area = playedRect(moment);
+    const wxRect view(CalcUnscrolledPosition(wxPoint(0, 0)), GetClientSize());
+    int unitX = 0, unitY = 0;
+    GetScrollPixelsPerUnit(&unitX, &unitY);
+    // What comes next is to the right and below, so leave more space there.
+    int x = -1, y = -1; // stay
+    if (area.x < view.x || area.GetRight() > view.GetRight())
+        x = std::max(0, area.x - view.width / 5) / unitX;
+    if (isNewSystem && (area.y < view.y || area.GetBottom() > view.GetBottom()))
+        y = std::max(0, area.y - std::min(view.height / 8, FromDIP(60))) / unitY;
+    if (x >= 0 || y >= 0)
+        Scroll(x, y);
 }
 
 void SheetView::updateVirtualSize()
@@ -293,6 +355,14 @@ void SheetView::drawPage(wxGraphicsContext& gc, std::size_t page) const
     gc.PushState();
     gc.Translate(paper.x, paper.y);
     gc.Scale(pixelsPerUnit(), pixelsPerUnit());
+    if (m_played && m_pages.pageOf(m_played->system) == page)
+    {
+        const wxRect2DDouble area = playedArea(*m_played);
+        const wxPoint2DDouble corner = m_pages.toPage(page, area.GetLeftTop());
+        gc.SetPen(*wxTRANSPARENT_PEN);
+        gc.SetBrush(wxBrush(kPlayed));
+        gc.DrawRoundedRectangle(corner.m_x, corner.m_y, area.m_width, area.m_height, 0.4 * kSpace);
+    }
     m_pages.drawPage(gc, page, selected);
 
     if (const Caret c = caret(); m_pages.pageOf(c.system) == page)

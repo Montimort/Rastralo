@@ -186,6 +186,18 @@ public:
         }
     };
 
+    /// @brief The place of notes that start together.
+    struct Moment
+    {
+        std::size_t system = 0; ///< Index of the line of music.
+        double x = 0;           ///< Centre of the note heads.
+
+        /// @brief Compares two places.
+        /// @param o The other place.
+        /// @return True if both are the same.
+        bool operator==(const Moment& o) const { return system == o.system && x == o.x; }
+    };
+
     /// @brief Creates an empty layout without any systems, to be replaced later.
     ScoreLayout() = default;
 
@@ -213,6 +225,11 @@ public:
     /// @param x      A horizontal position.
     /// @return Index within the system; the closest one if the position is beside it.
     std::size_t barAt(const System& system, double x) const;
+
+    /// @brief Finds the notes or rests that started last at a time.
+    /// @param time Time in ticks from the start of the score.
+    /// @return Their place; nothing if there are none.
+    std::optional<Moment> momentAt(int time) const;
 
     /// @brief Finds where a bar starts. Those that are joined share their space evenly.
     /// @param system The line of music.

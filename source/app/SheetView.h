@@ -30,6 +30,10 @@ public:
     /// @param scrollToCursor Whether to scroll if the cursor is not visible.
     void updateLayout(bool scrollToCursor);
 
+    /// @brief Highlights what is being played, and scrolls along unless the user has scrolled away.
+    /// @param time Time in ticks from the start of the score; nothing to end it.
+    void showPlayback(std::optional<int> time);
+
     /// @brief Tells the zoom as chosen by the user.
     /// @return The zoom.
     const Zoom& zoom() const { return m_zoom; }
@@ -127,6 +131,21 @@ private:
     /// @brief Scrolls if the cursor is not visible.
     void showCaret();
 
+    /// @brief Finds the area that is highlighted during a playback.
+    /// @param moment The notes being played.
+    /// @return The area across all staves of the system, in the coordinates of the ScoreLayout.
+    wxRect2DDouble playedArea(const ScoreLayout::Moment& moment) const;
+
+    /// @brief Finds the area that is highlighted during a playback.
+    /// @param moment The notes being played.
+    /// @return The area in pixels, as if the window were not scrolled.
+    wxRect playedRect(const ScoreLayout::Moment& moment) const;
+
+    /// @brief Scrolls to what is being played.
+    /// @param moment      The notes being played.
+    /// @param isNewSystem Whether to scroll vertically, too.
+    void showPlayed(const ScoreLayout::Moment& moment, bool isNewSystem);
+
     /// @brief Calculates the size for the current zoom, window and paper.
     /// @return Pixels on the screen for a point of the paper.
     double wantedPixelsPerPoint() const;
@@ -216,6 +235,8 @@ private:
     PageLayout m_pages;          ///< The score as arranged on pages.
     Zoom m_zoom;                 ///< The zoom as chosen by the user.
     double m_pixelsPerPoint = 1; ///< Pixels on the screen for a point of the paper.
+    std::optional<int> m_playedTime; ///< What is being played, in ticks of the score.
+    std::optional<ScoreLayout::Moment> m_played; ///< The place of these notes.
     std::optional<Press> m_press; ///< The mouse button, while it is held.
     int m_wheelRotation = 0;     ///< Rotation of the wheel that is not enough for a step yet.
 };

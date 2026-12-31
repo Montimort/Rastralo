@@ -230,6 +230,18 @@ Playback planPlayback(const Score& score, int startTick, const PlaybackOptions& 
     return playback;
 }
 
+std::optional<int> scoreTimeAt(const std::vector<PlayedSection>& sections, int time)
+{
+    const auto next = std::upper_bound(
+        sections.begin(), sections.end(), time,
+        [](int t, const PlayedSection& section) { return t < section.offset; });
+    if (next == sections.begin())
+        return std::nullopt;
+    const PlayedSection& section = *std::prev(next);
+    // The last notes may still sound after the end.
+    return std::max(section.start, std::min(section.start + time - section.offset, section.end - 1));
+}
+
 namespace
 {
 /// @brief The time where all voices wait for a fermata, in ticks of the score.
