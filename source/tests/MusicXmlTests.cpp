@@ -90,7 +90,8 @@ static bool sameVoices(const Score& a, const Score& b)
                 || !(x.events[i].pitches == y.events[i].pitches)
                 || !(x.events[i].ties == y.events[i].ties)
                 || x.events[i].hasFermata != y.events[i].hasFermata
-                || x.events[i].text != y.events[i].text)
+                || x.events[i].text != y.events[i].text
+                || x.events[i].articulations != y.events[i].articulations)
                 return false;
         if (!(slursOf(x.events) == slursOf(y.events)))
             return false;
@@ -1102,4 +1103,39 @@ TEST(MusicXmlTest, ManyVoicesOnAStaff)
     EXPECT_TRUE(result.score.voices[1].entry.sharesStaff);
     EXPECT_FALSE(result.score.voices[2].entry.sharesStaff);
     EXPECT_EQ(result.warnings.size(), 1u);
+}
+
+TEST(MusicXmlTest, Articulations)
+{
+    Score score;
+    for (const Articulation articulation : kArticulations)
+    {
+        Event event{{Pitch{30, 0}, Pitch{32, 0}}, {4, false}};
+        event.articulations = {articulation};
+        score.voices[0].events.push_back(event);
+    }
+    score.voices[0].events[0].articulations.insert(Articulation::Marcato);
+    score.voices[0].events[4].value = {1, false}; // crosses the barline
+    TempFile file;
+    ASSERT_TRUE(musicxml::save(score, file.path));
+    const auto result = musicxml::load(file.path);
+    EXPECT_TRUE(result.warnings.empty());
+    EXPECT_TRUE(sameVoices(score, result.score));
+
+    // From other programs
+    const auto read = [](const std::string& signs) {
+        return loadText(document("<part id='P1'><measure>"
+                                 + note("C4", 4, "<notations><articulations>" + signs
+                                                     + "</articulations></notations>")
+                                 + "</measure></part>"));
+    };
+    using Signs = std::set<Articulation>;
+    const auto signsOf = [](const musicxml::ImportResult& opened) {
+        return opened.score.voices[0].events[0].articulations;
+    };
+    EXPECT_EQ(signsOf(read("<detached-legato/>")),
+              (Signs{Articulation::Staccato, Articulation::Tenuto}));
+    EXPECT_EQ(signsOf(read("<strong-accent type='up'/><accent/>")), Signs{Articulation::Marcato});
+    EXPECT_TRUE(read("<staccato/>").warnings.empty());
+    EXPECT_EQ(read("<staccato/><breath-mark/>").warnings.size(), 1u);
 }

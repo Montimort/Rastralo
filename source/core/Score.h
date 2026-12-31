@@ -227,6 +227,27 @@ struct MarkPlace
     }
 };
 
+/// @brief A sign at a note for how to play it, in the order from the note outwards.
+enum class Articulation
+{
+    Staccato,      ///< A dot: short.
+    Staccatissimo, ///< A wedge: very short.
+    Tenuto,        ///< A line: held for its full length, with a slight stress.
+    Accent,        ///< An open wedge like ">": louder than the others.
+    Marcato        ///< Like "^": much louder than the others.
+};
+
+/// @brief All articulations.
+constexpr Articulation kArticulations[] = {Articulation::Staccato, Articulation::Staccatissimo,
+                                           Articulation::Tenuto, Articulation::Accent,
+                                           Articulation::Marcato};
+
+/// @brief Tells whether two articulations contradict each other.
+/// @param a The first one.
+/// @param b The second one.
+/// @return True if a note can only have one of them.
+bool excludeEachOther(Articulation a, Articulation b);
+
 /// @brief A note, a chord or a rest.
 struct Event
 {
@@ -240,6 +261,7 @@ struct Event
 
     bool hasFermata = false; ///< Whether it is held longer, and all voices wait.
     std::string text{};      ///< Written above it, in UTF-8; may be empty.
+    std::set<Articulation> articulations{}; ///< How to play it; none for a rest.
 
     /// @brief Tells rests from notes.
     /// @return True for a rest.
@@ -252,7 +274,8 @@ struct Event
     {
         return pitches == o.pitches && value == o.value && dynamic == o.dynamic
                && hairpin == o.hairpin && ties == o.ties && isSlurred == o.isSlurred
-               && startsSlur == o.startsSlur && hasFermata == o.hasFermata && text == o.text;
+               && startsSlur == o.startsSlur && hasFermata == o.hasFermata && text == o.text
+               && articulations == o.articulations;
     }
 };
 
@@ -326,7 +349,7 @@ std::vector<Pitch> commonPitches(const std::vector<Event>& events, std::size_t e
 bool isTiedFromPrevious(const std::vector<Event>& events, std::size_t event, const Pitch& pitch);
 
 /// @brief Removes the ties whose notes do not follow each other any more or have different
-///        pitches, and slurs that lead beyond the end.
+///        pitches, slurs that lead beyond the end, and articulations of rests.
 /// @param events The events of a voice.
 void tidyJoins(std::vector<Event>& events);
 

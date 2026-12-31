@@ -218,6 +218,14 @@ void writeWedge(std::ostream& out, const char* type, int voice)
                    "below", "", voice);
 }
 
+/// @brief The names of the articulations in the file.
+constexpr std::pair<Articulation, const char*> kArticulationNames[] = {
+    {Articulation::Staccato, "staccato"},
+    {Articulation::Staccatissimo, "staccatissimo"},
+    {Articulation::Tenuto, "tenuto"},
+    {Articulation::Accent, "accent"},
+    {Articulation::Marcato, "strong-accent"}};
+
 /// @brief Writes a note, chord or rest, with its loudness marking.
 /// @param out    Receives the XML.
 /// @param part   The symbol to write.
@@ -251,6 +259,14 @@ void writePart(std::ostream& out, const Part& part, const std::vector<Event>& ev
         noteMarks += "<tuplet type=\"start\"/>";
     if (isTriplet && part.event == part.triplet.last && part.isLast)
         noteMarks += "<tuplet type=\"stop\"/>";
+    if (!event.articulations.empty() && !event.isRest() && !part.continuation)
+    {
+        noteMarks += "<articulations>";
+        for (const auto& [articulation, name] : kArticulationNames)
+            if (event.articulations.count(articulation) > 0)
+                noteMarks += std::string("<") + name + "/>";
+        noteMarks += "</articulations>";
+    }
     const std::size_t notes = std::max<std::size_t>(1, event.pitches.size());
     for (std::size_t i = 0; i < notes; ++i)
     {
@@ -550,6 +566,7 @@ struct Item
     Dynamic dynamic = Dynamic::None; ///< Loudness marking, set by attachDynamics().
     Hairpin hairpin = Hairpin::None; ///< Hairpin, set by attachHairpins().
     bool hasFermata = false;         ///< Whether there is a fermata.
+    std::set<Articulation> articulations; ///< How to play it.
     std::string text;                ///< Text in UTF-8, set by attachTexts().
     int triplet = 0;                 ///< As in NoteValue; may be wrong or incomplete.
 };
@@ -1452,9 +1469,50 @@ private:
                 item.hasFermata = item.hasFermata || child(c, "fermata");
                 for (const wxXmlNode* n = c->GetChildren(); n; n = n->GetNext())
                     if (n->GetName() != "fermata" && n->GetType() == wxXML_ELEMENT_NODE && n->GetName() != "tied"
-                        && n->GetName() != "tuplet" && n->GetName() != "slur")
+                        && n->GetName() != "tuplet" && n->GetName() != "slur"
+                        && n->GetName() != "articulations")
                         warnMarkings();
+                for (const wxXmlNode* n = c->GetChildren(); n; n = n->GetNext())
+                    if (n->GetName() == "articulations")
+                        readArticulations(n, item);
                 readSlurs(c, part, key, line.items.size() - 1);
+            }
+        }
+    }
+
+    /// @brief Reads the articulations of a note.
+    /// @param node The "articulations" element.
+    /// @param item Receives them. Of those that contradict each other, the first one stays.
+    void readArticulations(const wxXmlNode* node, Item& item)
+    {
+        const auto add = [&](Articulation articulation) {
+            if (std::none_of(item.articulations.begin(), item.articulations.end(),
+                             [&](Articulation a) { return excludeEachOther(a, articulation); }))
+                item.articulations.insert(articulation);
+        };
+        for (const wxXmlNode* c = node->GetChildren(); c; c = c->GetNext())
+        {
+            if (c->GetType() != wxXML_ELEMENT_NODE)
+                continue;
+            const auto* const known = std::find_if(
+                std::begin(kArticulationNames), std::end(kArticulationNames),
+                [&](const auto& entry) { return c->GetName() == entry.second; });
+            if (known != std::end(kArticulationNames))
+            {
+                add(known->first);
+            }
+            else if (c->GetName() == "detached-legato") // a line with a dot
+            {
+                add(Articulation::Tenuto);
+                add(Articulation::Staccato);
+            }
+            else if (c->GetName() == "spiccato") // looks the same
+            {
+                add(Articulation::Staccatissimo);
+            }
+            else
+            {
+                warnMarkings();
             }
         }
     }
@@ -1851,6 +1909,7 @@ private:
                                                  && contains(b.item->tieStops, p);
                                       })
                        && b.item->dynamic == Dynamic::None && b.item->text.empty()
+                       && b.item->articulations.empty()
                        && !a.item->hasFermata
                        && b.item->hairpin == first.item->hairpin;
             };
@@ -1886,6 +1945,7 @@ private:
             }
             events[firstEvent].dynamic = first.item->dynamic;
             events[firstEvent].text = first.item->text;
+            events[firstEvent].articulations = first.item->articulations;
             events.back().hasFermata = spans[last].item->hasFermata;
             for (std::size_t e = firstEvent; e < events.size(); ++e)
             {

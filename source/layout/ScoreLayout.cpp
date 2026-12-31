@@ -235,6 +235,7 @@ constexpr double kTextRow = 2.2 * kSpace;       ///< Height of a line of such te
 constexpr double kBarNumberSize = 1.5 * kSpace; ///< Font size of the bar numbers.
 constexpr double kTripletSize = 1.5 * kSpace;   ///< Font size of the numbers of triplets.
 constexpr double kTripletHalf = 0.75 * kSpace;  ///< Half the height of these numbers.
+constexpr double kArticulationGap = 0.4 * kSpace; ///< Space between a note and its signs.
 constexpr double kFermataWidth = 2.6 * kSpace;  ///< Width of a fermata.
 constexpr double kFermataHeight = 1.4 * kSpace; ///< Height of a fermata.
 
@@ -402,8 +403,6 @@ void ScoreLayout::placeMeasure(System& system, const Measure& measure, std::size
                 placed.end = lefts[c];
     }
 
-    shiftRests(system, firstPart);
-
     for (std::vector<std::size_t> group : beamGroups(m_score, measure))
     {
         for (std::size_t& index : group)
@@ -411,12 +410,66 @@ void ScoreLayout::placeMeasure(System& system, const Measure& measure, std::size
         placeBeams(system, group);
     }
 
+    for (std::size_t i = firstPart; i < system.parts.size(); ++i)
+        placeArticulations(system.parts[i]);
+    shiftRests(system, firstPart);
+
     std::map<std::pair<int, std::size_t>, std::vector<std::size_t>> triplets;
     for (std::size_t i = firstPart; i < system.parts.size(); ++i)
         if (const Part& part = system.parts[i].part; part.triplet.unit != 0)
             triplets[{part.voice, part.triplet.first}].push_back(i);
     for (const auto& [place, parts] : triplets)
         placeTriplet(system, parts);
+}
+
+double ScoreLayout::PlacedArticulation::outerY() const
+{
+    return y + (isAbove ? -1 : 1) * glyphs::articulationHalfHeight(articulation, kSpace);
+}
+
+void ScoreLayout::placeArticulations(PlacedPart& placed) const
+{
+    const Event& event = eventOf(placed.part);
+    if (event.isRest() || placed.part.continuation)
+        return;
+    const int bottomStep = bottomLineStep(m_score.voices[placed.part.voice].clef);
+    for (const Articulation articulation : event.articulations)
+    {
+        // At the head, or away from the other voice; marcato is always above if possible.
+        PlacedArticulation sign;
+        sign.articulation = articulation;
+        sign.isAbove = placed.part.side != Side::Alone ? placed.part.side == Side::Upper
+                                                       : articulation == Articulation::Marcato
+                                                             || !placed.stemUp;
+        const double side = sign.isAbove ? -1.0 : 1.0;
+
+        // Beyond the note and the previous sign on this side
+        const int step = sign.isAbove ? event.pitches.back().step : event.pitches.front().step;
+        double edge = -(step - bottomStep) * kSpace / 2 + side * 0.5 * kSpace;
+        if (placed.stemUp == sign.isAbove && placed.part.value.denominator > 1)
+            edge = stemTip(placed);
+        for (const PlacedArticulation& other : placed.articulations)
+            if (other.isAbove == sign.isAbove)
+                edge = other.outerY();
+        const double half = glyphs::articulationHalfHeight(articulation, kSpace);
+        sign.y = edge + side * (kArticulationGap + half);
+
+        if (articulation == Articulation::Accent || articulation == Articulation::Marcato)
+        {
+            // Never within the staff
+            const double outside = half + kArticulationGap;
+            sign.y = sign.isAbove ? std::min(sign.y, -4 * kSpace - outside)
+                                  : std::max(sign.y, outside);
+        }
+        else if (const double height = -sign.y / (kSpace / 2); height > -0.5 && height < 8.5)
+        {
+            // Within the staff in a space, which has an odd height, rather than on a line
+            const double space = sign.isAbove ? 2 * std::ceil((height - 1.6) / 2) + 1
+                                              : 2 * std::floor((height - 0.4) / 2) + 1;
+            sign.y = -space * kSpace / 2;
+        }
+        placed.articulations.push_back(sign);
+    }
 }
 
 void ScoreLayout::shiftRests(System& system, std::size_t firstPart) const
@@ -444,7 +497,13 @@ void ScoreLayout::shiftRests(System& system, std::size_t firstPart) const
                 || pitches.empty() || !isTogether)
                 continue;
             const int closest = isUpper ? pitches.back().step : pitches.front().step;
-            shift = std::max(shift, direction * (closest - middle) + extent + 1);
+            int distance = direction * (closest - middle);
+            for (const PlacedArticulation& sign : system.parts[j].articulations)
+                if (sign.isAbove == isUpper)
+                    distance = std::max(distance,
+                                        static_cast<int>(std::ceil(
+                                            direction * (-sign.outerY() / (kSpace / 2) - 4))));
+            shift = std::max(shift, distance + extent + 1);
         }
         shift += shift % 2; // the lines have to match
         placed.restShift = direction * std::min(shift, 16);
@@ -497,6 +556,11 @@ void ScoreLayout::placeTriplet(System& system, const std::vector<std::size_t>& p
     {
         triplet.y = (*first.beamedTip + *last.beamedTip) / 2
                     + side * (kTripletHalf + 0.3 * kSpace);
+        for (const std::size_t i : parts)
+            for (const PlacedArticulation& sign : system.parts[i].articulations)
+                if (sign.isAbove == triplet.isAbove)
+                    triplet.y =
+                        outer(triplet.y, sign.outerY() + side * (kTripletHalf + 0.2 * kSpace));
     }
     system.triplets.push_back(triplet);
 }
@@ -627,6 +691,11 @@ std::vector<ScoreLayout::StaffNeeds> ScoreLayout::staffNeeds(const System& syste
             needs.below = std::max(needs.below, stemTip(placed) - 1.5 * kSpace);
         }
         const int bottomStep = bottomLineStep(m_score.voices[placed.part.voice].clef);
+        for (const PlacedArticulation& sign : placed.articulations)
+        {
+            needs.above = std::max(needs.above, -sign.outerY() - 5.5 * kSpace);
+            needs.below = std::max(needs.below, sign.outerY() - 1.5 * kSpace);
+        }
         const int topStep = bottomStep + 8;
         needs.above = std::max(needs.above, (event.pitches.back().step - topStep) * kSpace / 2);
         needs.below =
@@ -1438,6 +1507,9 @@ void ScoreLayout::drawPart(wxGraphicsContext& gc, const System& system, std::siz
         glyphs::stem(gc, x, stepY(stemUp ? low : high),
                      system.staffBottoms[part.voice] + stemTip(placed), kSpace, stemUp,
                      placed.beamedTip ? 4 /* no flags */ : denominator);
+    for (const PlacedArticulation& sign : placed.articulations)
+        glyphs::articulation(gc, sign.articulation, x, system.staffBottoms[part.voice] + sign.y,
+                             kSpace, sign.isAbove);
     drawTies(gc, system, index, headX);
 }
 
@@ -1518,6 +1590,10 @@ std::vector<wxPoint2DDouble> ScoreLayout::outline(const PlacedPart& placed, bool
     if (isTieAbove(placed) == above && (part.tiedToNext || !event.ties.empty()))
         for (const double x : {placed.x + kSpace, placed.end - kSpace})
             points.emplace_back(x, headY + side * 1.5 * kSpace);
+    for (const PlacedArticulation& sign : placed.articulations)
+        if (sign.isAbove == above)
+            for (const double x : {placed.x - 0.5 * kSpace, placed.x + 0.5 * kSpace})
+                points.emplace_back(x, sign.outerY());
     return points;
 }
 

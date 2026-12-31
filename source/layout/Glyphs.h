@@ -103,6 +103,22 @@ void bracket(wxGraphicsContext& gc, double x, double top, double bottom, double 
 void hairpin(wxGraphicsContext& gc, double left, double right, double y, double leftOpening,
              double rightOpening, double sp);
 
+/// @brief Draws an articulation.
+/// @param gc           Where to draw.
+/// @param articulation The sign.
+/// @param x            Centre of the sign.
+/// @param y            Centre of the sign.
+/// @param sp           Distance between two staff lines.
+/// @param isAbove      Whether it is above its note; some are upside down below it.
+void articulation(wxGraphicsContext& gc, Articulation articulation, double x, double y, double sp,
+                  bool isAbove);
+
+/// @brief Tells how much space an articulation needs, including the thickness of its lines.
+/// @param articulation The sign.
+/// @param sp           Distance between two staff lines.
+/// @return Half its height.
+double articulationHalfHeight(Articulation articulation, double sp);
+
 /// @brief Draws a fermata: an arc over a dot.
 /// @param gc     Where to draw.
 /// @param x      Centre of the sign.

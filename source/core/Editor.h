@@ -324,6 +324,21 @@ public:
     /// @brief Switches a fermata on or off for all selected events, or else the current one.
     void toggleFermata();
 
+    /// @brief Switches an articulation on or off for all selected notes, or else the current one.
+    ///
+    /// Those that contradict it are removed.
+    /// @param articulation The articulation.
+    void toggleArticulation(Articulation articulation);
+
+    /// @brief Tells whether all selected notes, or else the current one, have an articulation.
+    /// @param articulation The articulation.
+    /// @return False if one does not have it, or if there are only rests.
+    bool hasArticulation(Articulation articulation) const;
+
+    /// @brief Tells whether there is a note that can have articulations.
+    /// @return False if nothing or only rests are selected.
+    bool canHaveArticulations() const;
+
     /// @brief Selects a sign of a bar, instead of notes and rests.
     /// @param place The sign; ignored if it is not there.
     void selectMark(const MarkPlace& place);

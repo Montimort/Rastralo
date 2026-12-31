@@ -447,6 +447,16 @@ bool isTiedFromPrevious(const std::vector<Event>& events, std::size_t event, con
     return event > 0 && contains(events[event - 1].ties, pitch);
 }
 
+bool excludeEachOther(Articulation a, Articulation b)
+{
+    const auto are = [&](Articulation first, Articulation second) {
+        return (a == first && b == second) || (a == second && b == first);
+    };
+    return are(Articulation::Staccato, Articulation::Staccatissimo)
+           || are(Articulation::Staccatissimo, Articulation::Tenuto)
+           || are(Articulation::Accent, Articulation::Marcato);
+}
+
 void tidyJoins(std::vector<Event>& events)
 {
     for (std::size_t i = 0; i < events.size(); ++i)
@@ -460,6 +470,8 @@ void tidyJoins(std::vector<Event>& events)
                        kept.end());
             event.ties = std::move(kept);
         }
+        if (event.isRest())
+            event.articulations.clear();
         event.isSlurred = event.isSlurred && i + 1 < events.size();
         event.startsSlur = event.startsSlur && event.isSlurred;
     }

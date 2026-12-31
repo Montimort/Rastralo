@@ -1484,6 +1484,47 @@ void Editor::toggleFermata()
     notify();
 }
 
+bool Editor::canHaveArticulations() const
+{
+    for (const auto& [voice, range] : currentVoices())
+        for (std::size_t i = range.first; i <= range.last; ++i)
+            if (!m_state.score.voices[voice].events[i].isRest())
+                return true;
+    return false;
+}
+
+bool Editor::hasArticulation(Articulation articulation) const
+{
+    for (const auto& [voice, range] : currentVoices())
+        for (std::size_t i = range.first; i <= range.last; ++i)
+            if (const Event& event = m_state.score.voices[voice].events[i];
+                !event.isRest() && event.articulations.count(articulation) == 0)
+                return false;
+    return canHaveArticulations();
+}
+
+void Editor::toggleArticulation(Articulation articulation)
+{
+    if (!canHaveArticulations())
+        return;
+    const bool isSet = hasArticulation(articulation);
+    checkpoint();
+    changeEvents([&](Event& event) {
+        if (isSet)
+        {
+            event.articulations.erase(articulation);
+            return;
+        }
+        if (event.isRest())
+            return;
+        for (const Articulation other : kArticulations)
+            if (excludeEachOther(articulation, other))
+                event.articulations.erase(other);
+        event.articulations.insert(articulation);
+    });
+    notify();
+}
+
 void Editor::selectMark(const MarkPlace& place)
 {
     const auto marks = m_state.score.marks.find(place.measure);

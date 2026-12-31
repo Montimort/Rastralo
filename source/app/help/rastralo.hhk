@@ -1,8 +1,10 @@
 <ul>
   <li><object type="text/sitemap"><param name="Name" value="1st ending, 2nd ending"><param name="Local" value="markings.html#repeats"></object>
   <li><object type="text/sitemap"><param name="Name" value="88 keys"><param name="Local" value="notes.html#entering-and-changing-notes"></object>
+  <li><object type="text/sitemap"><param name="Name" value="Accent"><param name="Local" value="markings.html#articulation"></object>
   <li><object type="text/sitemap"><param name="Name" value="All full"><param name="Local" value="voices.html#volumes"></object>
   <li><object type="text/sitemap"><param name="Name" value="All voices (playing)"><param name="Local" value="playback.html#playing-the-score"></object>
+  <li><object type="text/sitemap"><param name="Name" value="Articulation"><param name="Local" value="markings.html#articulation"></object>
   <li><object type="text/sitemap"><param name="Name" value="Automatic copies"><param name="Local" value="files.html#automatic-copies"></object>
   <li><object type="text/sitemap"><param name="Name" value="Black keys as"><param name="Local" value="keys.html#black-keys"></object>
   <li><object type="text/sitemap"><param name="Name" value="Change"><param name="Local" value="notes.html#entering-and-changing-notes"></object>
@@ -20,6 +22,7 @@
   <li><object type="text/sitemap"><param name="Name" value="Key names, Key notes"><param name="Local" value="notes.html#entering-and-changing-notes"></object>
   <li><object type="text/sitemap"><param name="Name" value="Key signature"><param name="Local" value="keys.html#key-signatures"></object>
   <li><object type="text/sitemap"><param name="Name" value="Loudness"><param name="Local" value="markings.html#loudness"></object>
+  <li><object type="text/sitemap"><param name="Name" value="Marcato"><param name="Local" value="markings.html#articulation"></object>
   <li><object type="text/sitemap"><param name="Name" value="MusicXML"><param name="Local" value="files.html#saving-and-opening"></object>
   <li><object type="text/sitemap"><param name="Name" value="Octave"><param name="Local" value="notes.html#entering-and-changing-notes"></object>
   <li><object type="text/sitemap"><param name="Name" value="Only this one"><param name="Local" value="voices.html#sheets-for-some-of-the-voices"></object>
@@ -31,7 +34,9 @@
   <li><object type="text/sitemap"><param name="Name" value="Selecting notes"><param name="Local" value="notes.html#several-notes-at-once"></object>
   <li><object type="text/sitemap"><param name="Name" value="Shortcuts"><param name="Local" value="shortcuts.html"></object>
   <li><object type="text/sitemap"><param name="Name" value="Slur"><param name="Local" value="markings.html#ties-and-slurs"></object>
+  <li><object type="text/sitemap"><param name="Name" value="Staccato"><param name="Local" value="markings.html#articulation"></object>
   <li><object type="text/sitemap"><param name="Name" value="Tempo"><param name="Local" value="markings.html#tempo"></object>
+  <li><object type="text/sitemap"><param name="Name" value="Tenuto"><param name="Local" value="markings.html#articulation"></object>
   <li><object type="text/sitemap"><param name="Name" value="Text above notes"><param name="Local" value="markings.html#fermatas-and-text"></object>
   <li><object type="text/sitemap"><param name="Name" value="Tie"><param name="Local" value="markings.html#ties-and-slurs"></object>
   <li><object type="text/sitemap"><param name="Name" value="Title and text"><param name="Local" value="pages.html#title-and-other-text"></object>

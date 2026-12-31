@@ -879,6 +879,16 @@ void Ribbon::createMarkingsPage()
         glyphs::setColour(gc, colour, 10);
         glyphs::fermata(gc, kMiddle, 23, 10);
     });
+    auto* jumps = addGroup(page, "Repeats and jumps", segno);
+    for (const auto& entry : marks)
+        addButton(jumps, entry.label, entry.icon, entry.tip,
+                  [this, mark = entry.mark] { m_editor.toggleMark(mark); },
+                  [this, mark = entry.mark] {
+                      const auto& all = m_editor.score().marks;
+                      const auto here = all.find(m_editor.currentMeasure());
+                      return here != all.end() && here->second.count(mark) > 0;
+                  });
+
     auto* above = addGroup(page, "Above the staff", fermata);
     addButton(above, "Fermata", fermata,
               "Hold the selected notes or rests longer; all voices wait (Ctrl+F)",
@@ -896,15 +906,35 @@ void Ribbon::createMarkingsPage()
               [this] { CallAfter(m_commands.editText); }, {},
               [this] { return m_editor.canHaveText(); });
 
-    auto* jumps = addGroup(page, "Repeats and jumps", segno);
-    for (const auto& entry : marks)
-        addButton(jumps, entry.label, entry.icon, entry.tip,
-                  [this, mark = entry.mark] { m_editor.toggleMark(mark); },
-                  [this, mark = entry.mark] {
-                      const auto& all = m_editor.score().marks;
-                      const auto here = all.find(m_editor.currentMeasure());
-                      return here != all.end() && here->second.count(mark) > 0;
-                  });
+    // Each sign above a note head
+    const auto articulationIcon = [this](Articulation articulation) {
+        return drawIcon([=](wxGraphicsContext& gc, const wxColour& colour) {
+            constexpr double sp = 10;
+            glyphs::setColour(gc, colour, sp);
+            glyphs::noteHead(gc, kMiddle, 24, sp, 4);
+            glyphs::articulation(gc, articulation, kMiddle, 10, 1.3 * sp, true);
+        });
+    };
+    const struct
+    {
+        Articulation articulation;
+        const char* label;
+        const char* tip;
+    } articulations[] = {
+        {Articulation::Staccato, "Staccato", "Play the selected notes short, about half as long"},
+        {Articulation::Staccatissimo, "Very short",
+         "Staccatissimo: play the selected notes very short, about a quarter as long"},
+        {Articulation::Tenuto, "Tenuto",
+         "Hold the selected notes for their full length, with a slight stress.\n"
+         "Together with staccato: about three quarters as long"},
+        {Articulation::Accent, "Accent", "Play the selected notes louder than the others"},
+        {Articulation::Marcato, "Marcato", "Play the selected notes much louder than the others"}};
+    auto* articulation = addGroup(page, "Articulation", articulationIcon(Articulation::Accent));
+    for (const auto& entry : articulations)
+        addButton(articulation, entry.label, articulationIcon(entry.articulation), entry.tip,
+                  [this, sign = entry.articulation] { m_editor.toggleArticulation(sign); },
+                  [this, sign = entry.articulation] { return m_editor.hasArticulation(sign); },
+                  [this] { return m_editor.canHaveArticulations(); });
 }
 
 void Ribbon::createSoundPage()

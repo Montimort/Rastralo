@@ -14,6 +14,7 @@
       <li><object type="text/sitemap"><param name="Name" value="Loudness"><param name="Local" value="markings.html#loudness"></object>
       <li><object type="text/sitemap"><param name="Name" value="Tempo"><param name="Local" value="markings.html#tempo"></object>
       <li><object type="text/sitemap"><param name="Name" value="Ties and slurs"><param name="Local" value="markings.html#ties-and-slurs"></object>
+      <li><object type="text/sitemap"><param name="Name" value="Staccato, accents and similar signs"><param name="Local" value="markings.html#articulation"></object>
       <li><object type="text/sitemap"><param name="Name" value="Fermatas and text"><param name="Local" value="markings.html#fermatas-and-text"></object>
       <li><object type="text/sitemap"><param name="Name" value="Repeats"><param name="Local" value="markings.html#repeats"></object>
       <li><object type="text/sitemap"><param name="Name" value="Jumps"><param name="Local" value="markings.html#jumps"></object>
