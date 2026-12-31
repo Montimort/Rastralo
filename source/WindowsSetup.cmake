@@ -13,7 +13,7 @@ set(CPACK_PACKAGE_NAME "Rastralo ${RASTRALO_VERSION_TEXT}")
 set(CPACK_PACKAGE_VENDOR "Moritz Aleithe")
 # Windows only takes numbers here. A setup with the same or a later version replaces the program.
 set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
-set(CPACK_PACKAGE_FILE_NAME "Rastralo-${PROJECT_VERSION}-beta-x64")
+set(CPACK_PACKAGE_FILE_NAME "Rastralo-${RASTRALO_VERSION_TEXT}-x64")
 set(CPACK_PACKAGE_INSTALL_DIRECTORY Rastralo)
 
 # Never change this: it tells Windows that all versions are the same program.

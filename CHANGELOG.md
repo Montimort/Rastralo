@@ -22,6 +22,6 @@ The first public version of Rastralo, a small desktop editor for sheet music, fo
 - This is a beta, so keep copies of important scores.
 - Not possible yet: changes of the time, key or clef within a piece, two voices on one staff, lyrics, chord symbols, grace notes, staccato and similar signs, sounds other than the piano, and MIDI. The [README](https://github.com/Montimort/rastralo#limitations-of-the-beta) has the full list.
 - It needs Ubuntu 22.04 or later, a similar system, or Windows 10 or later, each with a 64-bit PC processor (x64).
-- The setup for Windows is not signed, so Windows may warn that the publisher is unknown.
+- The setup for Windows is not signed, so Windows may warn that the publisher is unknown, or block the file. If nothing happens when you double-click it, right-click the file, choose **Properties**, tick **Unblock**, click **OK**, and start it again.
 
 Something does not work? Please [report it](https://github.com/Montimort/rastralo/issues/new/choose).
