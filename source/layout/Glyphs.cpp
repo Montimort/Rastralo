@@ -281,36 +281,67 @@ void hairpin(wxGraphicsContext& gc, double left, double right, double y, double 
         gc.StrokeLine(left, y + side * leftOpening, right, y + side * rightOpening);
 }
 
+namespace
+{
+// The sizes of the articulations in staff spaces. Heights are from the centre to the end of a line.
+constexpr double kStaccatoRadius = 0.2;   ///< Radius of the dot.
+constexpr double kWedgeHalfHeight = 0.45; ///< Half the height of a staccatissimo.
+constexpr double kWedgeHalfWidth = 0.24;  ///< Half its width at the thick end.
+constexpr double kTenutoLine = 0.18;      ///< Thickness of the line.
+constexpr double kTenutoHalfWidth = 0.65; ///< Half its length.
+constexpr double kAccentLine = 0.17;      ///< Thickness of the lines.
+constexpr double kAccentHalfHeight = 0.4; ///< Half the height of the open end.
+constexpr double kAccentHalfWidth = 0.75; ///< Half the length.
+constexpr double kMarcatoLine = 0.2;      ///< Thickness of the lines.
+constexpr double kMarcatoHalfHeight = 0.5; ///< Half the height.
+constexpr double kMarcatoHalfWidth = 0.5; ///< Half the width of the open end.
+} // namespace
+
+double articulationHalfHeight(Articulation articulation, double sp)
+{
+    switch (articulation)
+    {
+    case Articulation::Staccato: return kStaccatoRadius * sp;
+    case Articulation::Staccatissimo: return kWedgeHalfHeight * sp;
+    case Articulation::Tenuto: return kTenutoLine / 2 * sp;
+    case Articulation::Accent: return (kAccentHalfHeight + kAccentLine / 2) * sp;
+    case Articulation::Marcato: return (kMarcatoHalfHeight + kMarcatoLine / 2) * sp;
+    }
+    return 0;
+}
+
 void articulation(wxGraphicsContext& gc, Articulation articulation, double x, double y, double sp,
                   bool isAbove)
 {
     const double out = isAbove ? -sp : sp; // away from the note
     switch (articulation)
     {
-    case Articulation::Staccato: circle(gc, x, y, 0.2 * sp); break;
+    case Articulation::Staccato: circle(gc, x, y, kStaccatoRadius * sp); break;
     case Articulation::Staccatissimo:
     {
         wxGraphicsPath path = gc.CreatePath();
-        path.MoveToPoint(x - 0.24 * sp, y + 0.45 * out);
-        path.AddLineToPoint(x + 0.24 * sp, y + 0.45 * out);
-        path.AddLineToPoint(x, y - 0.45 * out);
+        path.MoveToPoint(x - kWedgeHalfWidth * sp, y + kWedgeHalfHeight * out);
+        path.AddLineToPoint(x + kWedgeHalfWidth * sp, y + kWedgeHalfHeight * out);
+        path.AddLineToPoint(x, y - kWedgeHalfHeight * out);
         path.CloseSubpath();
         gc.FillPath(path);
         break;
     }
     case Articulation::Tenuto:
-        setPen(gc, 0.18 * sp);
-        gc.StrokeLine(x - 0.65 * sp, y, x + 0.65 * sp, y);
+        setPen(gc, kTenutoLine * sp);
+        gc.StrokeLine(x - kTenutoHalfWidth * sp, y, x + kTenutoHalfWidth * sp, y);
         break;
     case Articulation::Accent:
-        setPen(gc, 0.17 * sp);
+        setPen(gc, kAccentLine * sp);
         for (const double side : {-1.0, 1.0})
-            gc.StrokeLine(x - 0.75 * sp, y + side * 0.4 * sp, x + 0.75 * sp, y);
+            gc.StrokeLine(x - kAccentHalfWidth * sp, y + side * kAccentHalfHeight * sp,
+                          x + kAccentHalfWidth * sp, y);
         break;
     case Articulation::Marcato:
-        setPen(gc, 0.2 * sp);
+        setPen(gc, kMarcatoLine * sp);
         for (const double side : {-1.0, 1.0})
-            gc.StrokeLine(x + side * 0.5 * sp, y - 0.5 * out, x, y + 0.5 * out);
+            gc.StrokeLine(x + side * kMarcatoHalfWidth * sp, y - kMarcatoHalfHeight * out, x,
+                          y + kMarcatoHalfHeight * out);
         break;
     }
 }

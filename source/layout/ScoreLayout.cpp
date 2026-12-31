@@ -235,24 +235,9 @@ constexpr double kTextRow = 2.2 * kSpace;       ///< Height of a line of such te
 constexpr double kBarNumberSize = 1.5 * kSpace; ///< Font size of the bar numbers.
 constexpr double kTripletSize = 1.5 * kSpace;   ///< Font size of the numbers of triplets.
 constexpr double kTripletHalf = 0.75 * kSpace;  ///< Half the height of these numbers.
+constexpr double kArticulationGap = 0.4 * kSpace; ///< Space between a note and its signs.
 constexpr double kFermataWidth = 2.6 * kSpace;  ///< Width of a fermata.
 constexpr double kFermataHeight = 1.4 * kSpace; ///< Height of a fermata.
-
-/// @brief Finds the size of an articulation.
-/// @param articulation The sign.
-/// @return Half its height.
-double halfHeightOf(Articulation articulation)
-{
-    switch (articulation)
-    {
-    case Articulation::Staccato: return 0.2 * kSpace;
-    case Articulation::Staccatissimo: return 0.45 * kSpace;
-    case Articulation::Tenuto: return 0.1 * kSpace;
-    case Articulation::Accent: return 0.45 * kSpace;
-    case Articulation::Marcato: return 0.55 * kSpace;
-    }
-    return 0;
-}
 
 /// @brief Calculates the natural width of the notes in a measure.
 /// @param score   The score.
@@ -439,7 +424,7 @@ void ScoreLayout::placeMeasure(System& system, const Measure& measure, std::size
 
 double ScoreLayout::PlacedArticulation::outerY() const
 {
-    return y + (isAbove ? -1 : 1) * halfHeightOf(articulation);
+    return y + (isAbove ? -1 : 1) * glyphs::articulationHalfHeight(articulation, kSpace);
 }
 
 void ScoreLayout::placeArticulations(PlacedPart& placed) const
@@ -466,12 +451,13 @@ void ScoreLayout::placeArticulations(PlacedPart& placed) const
         for (const PlacedArticulation& other : placed.articulations)
             if (other.isAbove == sign.isAbove)
                 edge = other.outerY();
-        sign.y = edge + side * (0.4 * kSpace + halfHeightOf(articulation));
+        const double half = glyphs::articulationHalfHeight(articulation, kSpace);
+        sign.y = edge + side * (kArticulationGap + half);
 
         if (articulation == Articulation::Accent || articulation == Articulation::Marcato)
         {
             // Never within the staff
-            const double outside = halfHeightOf(articulation) + 0.4 * kSpace;
+            const double outside = half + kArticulationGap;
             sign.y = sign.isAbove ? std::min(sign.y, -4 * kSpace - outside)
                                   : std::max(sign.y, outside);
         }
