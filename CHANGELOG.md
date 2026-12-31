@@ -2,7 +2,7 @@
 
 <!-- Every paragraph is a single line, as GitHub keeps line breaks in the text of a release. -->
 
-## 0.1.0 beta
+## v0.1.0-BETA
 
 The first public version of Rastralo, a small desktop editor for sheet music, for Linux and Windows.
 
