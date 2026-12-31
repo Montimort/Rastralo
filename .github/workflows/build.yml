@@ -1,10 +1,11 @@
 # Builds and tests Rastralo on Linux and Windows, and keeps both setups for a while. They are on
-# the page of each run, under "Artifacts".
+# the page of each run, under "Artifacts". For a tag such as v0.1.0-beta, it also drafts a release.
 name: Build
 
 on:
   push:
     branches: ['**']
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
@@ -81,3 +82,58 @@ jobs:
           path: build-release/*.msi
           if-no-files-found: error
           retention-days: 14
+
+  # Nobody else sees the draft until it is published by hand, after trying the setups.
+  release:
+    name: Draft of the release
+    needs: [linux, windows]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v7
+        with:
+          path: setups
+          merge-multiple: true
+
+      - name: Prepare the files and the text
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          cd setups
+          if [ ! -f "Rastralo-$version-x64.msi" ]; then
+            echo "::error::The tag does not match the version of the program: $(ls | xargs)"
+            exit 1
+          fi
+          # GitHub would replace the ~ itself, and the checksums would have the wrong name.
+          for file in *.deb; do
+            if [[ "$file" == *~* ]]; then
+              mv "$file" "${file//\~/-}"
+            fi
+          done
+          sha256sum *.deb *.msi | tee ../SHA256SUMS.txt
+          mv ../SHA256SUMS.txt .
+          cd ..
+
+          # The part of the list of changes below the heading of this version, "0.1.0 beta"
+          awk -v heading="## ${version/-/ }" \
+            '/^## / { found = ($0 == heading); next } found' CHANGELOG.md > notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then
+            echo "::error::CHANGELOG.md has nothing about ${version/-/ }"
+            exit 1
+          fi
+
+      - name: Create the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          options=()
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then
+            options+=(--prerelease)
+          fi
+          version="${GITHUB_REF_NAME#v}"
+          gh release create "$GITHUB_REF_NAME" setups/* --draft --verify-tag \
+            --title "Rastralo ${version/-/ }" --notes-file notes.md "${options[@]}"
