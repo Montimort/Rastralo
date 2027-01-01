@@ -72,7 +72,8 @@ struct TempFile
 /// @return True if all voices are equal.
 static bool sameVoices(const Score& a, const Score& b)
 {
-    if (!(a.time == b.time) || a.upbeat != b.upbeat
+    if (!(a.time == b.time) || a.upbeat != b.upbeat || !(a.key == b.key)
+        || a.timeChanges != b.timeChanges || a.keyChanges != b.keyChanges
         || !(a.paper == b.paper) || !(a.heading == b.heading)
         || a.marks != b.marks || a.markTexts != b.markTexts || a.tempos != b.tempos
                || a.voices.size() != b.voices.size())
@@ -81,7 +82,8 @@ static bool sameVoices(const Score& a, const Score& b)
     {
         const auto& x = a.voices[v];
         const auto& y = b.voices[v];
-        if (x.clef != y.clef || !(x.entry == y.entry) || x.events.size() != y.events.size())
+        if (x.clef != y.clef || x.clefChanges != y.clefChanges
+            || !(x.entry == y.entry) || x.events.size() != y.events.size())
             return false;
         for (std::size_t i = 0; i < x.events.size(); ++i)
             if (!(x.events[i].value == y.events[i].value)
@@ -574,7 +576,8 @@ TEST(MusicXmlTest, KeySignature)
     EXPECT_TRUE(load(d, d).warnings.empty());
     const auto changed = load(d, "<cancel>2</cancel><fifths>-1</fifths>");
     EXPECT_EQ(changed.score.key, KeySignature{2});
-    EXPECT_EQ(changed.warnings.size(), 1u);
+    EXPECT_EQ(changed.score.keyChanges, (std::map<int, KeySignature>{{1, {-1}}}));
+    EXPECT_TRUE(changed.warnings.empty());
     EXPECT_EQ(changed.score.voices[0].events[1].pitches[0].midi(), 65); // still no F sharp
     const auto unusual = load("<fifths>9</fifths>", "<key-step>F</key-step>");
     EXPECT_EQ(unusual.score.key, KeySignature{});
@@ -1138,4 +1141,89 @@ TEST(MusicXmlTest, Articulations)
     EXPECT_EQ(signsOf(read("<strong-accent type='up'/><accent/>")), Signs{Articulation::Marcato});
     EXPECT_TRUE(read("<staccato/>").warnings.empty());
     EXPECT_EQ(read("<staccato/><breath-mark/>").warnings.size(), 1u);
+}
+
+TEST(MusicXmlTest, ChangesWithinThePiece)
+{
+    for (const int upbeat : {0, 48})
+    {
+        SCOPED_TRACE(testing::Message() << "upbeat " << upbeat);
+        Score score;
+        score.upbeat = upbeat;
+        score.timeChanges = {{1, {3, 4}}, {3, {6, 8}}, {5, {2, 4}}};
+        score.keyChanges = {{2, {3}}, {3, {-2}}, {6, {0}}};
+        score.voices.resize(3);
+        score.voices[1].entry.sharesStaff = true;
+        for (Voice& voice : score.voices)
+            voice.events.assign(20, {{Pitch{30, 0}}, {4, false}});
+        // At the start of a bar, within it, and two at once
+        const int second = score.measureStart(1);
+        score.voices[0].clefChanges = {{second, Clef::Bass}, {second + 72, Clef::Treble}};
+        score.voices[1].clefChanges = score.voices[0].clefChanges;
+        score.voices[2].clefChanges = {{48, Clef::Bass}};
+        const auto result = loadText(musicxml::toXml(score));
+        EXPECT_TRUE(result.warnings.empty());
+        EXPECT_TRUE(sameVoices(result.score, score));
+    }
+
+    // Changes in the empty bar at the end, as if someone is just going on there
+    Score score;
+    score.voices[0].events.assign(4, {{Pitch{30, 0}}, {4, false}});
+    score.keyChanges = {{1, {4}}};
+    EXPECT_TRUE(sameVoices(loadText(musicxml::toXml(score)).score, score));
+    score.keyChanges.clear();
+    score.voices[0].clefChanges = {{192, Clef::Bass}};
+    EXPECT_TRUE(sameVoices(loadText(musicxml::toXml(score)).score, score));
+}
+
+TEST(MusicXmlTest, ChangesInForeignFiles)
+{
+    const auto attributes = [](const std::string& content) {
+        return "<attributes><divisions>1</divisions>" + content + "</attributes>";
+    };
+    const auto time = [](const std::string& beats) {
+        return "<time><beats>" + beats + "</beats><beat-type>4</beat-type></time>";
+    };
+    const auto key = [](const std::string& fifths) {
+        return "<key><fifths>" + fifths + "</fifths></key>";
+    };
+    const auto bar = [](const std::string& content) { return "<measure>" + content + "</measure>"; };
+    const auto load = [](const std::string& first, const std::string& second = "") {
+        return loadText(document("<part id='P1'>" + first + "</part>"
+                                 + (second.empty() ? "" : "<part id='P2'>" + second + "</part>")));
+    };
+    using Times = std::map<int, TimeSignature>;
+    using Keys = std::map<int, KeySignature>;
+    const std::string bass = "<clef><sign>F</sign><line>4</line></clef>";
+
+    // The key and the clef of the next bar at the end of this one, and repeated signatures
+    const auto early = load(bar(attributes(time("4") + key("1")) + note("C4", 4)
+                                + attributes(key("2") + bass))
+                            + bar(attributes(time("3") + key("2")) + note("C4", 3))
+                            + bar(attributes(time("3")) + note("C4", 3)));
+    EXPECT_TRUE(early.warnings.empty());
+    EXPECT_EQ(early.score.timeChanges, (Times{{1, {3, 4}}}));
+    EXPECT_EQ(early.score.keyChanges, (Keys{{1, {2}}}));
+    EXPECT_EQ(early.score.voices[0].clefChanges, (std::map<int, Clef>{{192, Clef::Bass}}));
+
+    // A key signature that only comes later does not apply before
+    const auto later = load(bar(attributes("") + note("C4", 4))
+                            + bar(attributes(key("3")) + note("C4", 4)));
+    EXPECT_EQ(later.score.key, KeySignature{});
+    EXPECT_EQ(later.score.keyChanges, (Keys{{1, {3}}}));
+
+    // An instrument in B flat has another key; the first part counts.
+    const auto parts = load(bar(attributes(key("0")) + note("C4", 4)),
+                            bar(attributes(key("2")) + note("D4", 4)));
+    EXPECT_EQ(parts.score.key, KeySignature{});
+    EXPECT_TRUE(parts.score.keyChanges.empty());
+    EXPECT_EQ(parts.warnings.size(), 1u);
+
+    // The second bar lacks a beat, so that the next one does not start where it should.
+    const auto irregular = load(bar(attributes(time("4")) + note("C4", 4)) + bar(note("C4", 3))
+                                + bar(attributes(time("3")) + note("D4", 3))
+                                + bar(note("E4", 3)));
+    EXPECT_EQ(irregular.warnings.size(), 1u);
+    EXPECT_EQ(irregular.score.timeChanges, (Times{{2, {3, 4}}}));
+    EXPECT_EQ(irregular.score.duration(), 13 * 48); // nothing is lost
 }

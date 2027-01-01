@@ -181,8 +181,17 @@ double keySignatureWidth(KeySignature key);
 /// @param sp          Distance between two staff lines.
 /// @param clef        The clef, which decides about their heights.
 /// @param key         The key signature.
+/// @param isCancelled Whether to draw naturals instead, as it does not apply any more.
 void keySignature(wxGraphicsContext& gc, double left, double staffBottom, double sp, Clef clef,
-                  KeySignature key);
+                  KeySignature key, bool isCancelled = false);
+
+/// @brief Draws a smaller clef, for a change within a line of music.
+/// @param gc          Where to draw.
+/// @param x           Centre of the clef.
+/// @param staffBottom The lowest staff line.
+/// @param sp          Distance between two staff lines.
+/// @param clef        Treble or bass.
+void smallClef(wxGraphicsContext& gc, double x, double staffBottom, double sp, Clef clef);
 
 /// @brief Draws a time signature.
 /// @param gc          Where to draw.

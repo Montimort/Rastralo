@@ -158,7 +158,29 @@ public:
         std::size_t firstBar = 0; ///< Index of the first bar within the system.
         std::size_t bars = 0;     ///< Number of bars, at least two.
         double left = 0;          ///< Left end of the space for all of them.
-        double right = 0;         ///< The barline behind them.
+        double right = 0;         ///< Right end of this space.
+    };
+
+    /// @brief A clef that is different from the one before.
+    struct PlacedClef
+    {
+        int voice = 0;            ///< Index of the first voice on the staff.
+        Clef clef = Clef::Treble; ///< The new clef.
+        int time = 0;             ///< When it starts, in ticks from the start of the score.
+        double x = 0;             ///< Centre.
+    };
+
+    /// @brief A key or time signature that is different from the one before, on all staves.
+    ///
+    /// If it starts with the next system, it is announced behind the last barline.
+    struct PlacedSignature
+    {
+        int measure = 0;                        ///< Index of the first measure it applies to.
+        double left = 0;                        ///< Left end.
+        double right = 0;                       ///< Right end.
+        std::optional<KeySignature> key{};      ///< The new key signature, if it changes.
+        std::optional<KeySignature> cancelled{}; ///< An old one to be drawn with naturals.
+        std::optional<TimeSignature> time{};    ///< The new time signature, if it changes.
     };
 
     /// @brief One line of music with a staff for each voice.
@@ -171,7 +193,10 @@ public:
         double tempoY = 0;                ///< Centre of the tempo marks above the staves.
         double markY = 0;                 ///< Centre of the signs above the staves.
         double left = 0;                  ///< Left end of the staves; the names are before it.
-        double right = 0;                 ///< Right end of the staves.
+        double right = 0;                 ///< The last barline.
+        double staffRight = 0;            ///< Right end of the staves, behind PlacedSignature.
+        std::vector<PlacedClef> clefs;    ///< Changes of the clefs, without those at the left end.
+        std::vector<PlacedSignature> signatures; ///< The same for key and time signatures.
         std::vector<PlacedPart> parts;    ///< The symbols, ordered by measure and time.
         std::vector<Beam> beams;          ///< The beams of all voices.
         std::vector<PlacedTriplet> triplets; ///< The triplets of all voices.
@@ -313,8 +338,9 @@ public:
     /// @param system The line of music.
     /// @param voice  Index of the voice.
     /// @param step   Diatonic position, see Pitch::step.
+    /// @param time   When it starts, in ticks from the start of the score, for the clef.
     /// @return Centre of the note head.
-    double yOf(const System& system, int voice, int step) const;
+    double yOf(const System& system, int voice, int step, int time = 0) const;
 
     /// @brief Draws one line of music. The first one includes the heading.
     /// @param gc         Where to draw.
@@ -381,6 +407,31 @@ private:
     /// @param system The line of music.
     void drawNames(wxGraphicsContext& gc, const System& system) const;
 
+    /// @brief Finds the pitch on the lowest staff line at a symbol.
+    /// @param placed The symbol, with its time.
+    /// @return Diatonic position, see Pitch::step.
+    int bottomStepAt(const PlacedPart& placed) const;
+
+    /// @brief Finds the place for the signatures that change at a measure.
+    /// @param measure Index of the measure.
+    /// @return What to draw, with its width from 0 on; the width is 0 if nothing changes.
+    PlacedSignature signatureOf(std::size_t measure) const;
+
+    /// @brief Places the clefs that change at the end of a measure, before its barline.
+    ///
+    /// These are the ones that apply to the next measure, or start after the last note.
+    /// @param system  Receives the clefs.
+    /// @param measure The measure.
+    /// @param number  Index of the measure.
+    /// @param right   Right end of the space for them.
+    void placeLastClefs(System& system, const Measure& measure, std::size_t number,
+                        double right) const;
+
+    /// @brief Draws the clefs at the left end, the signatures and all their changes.
+    /// @param gc     Where to draw.
+    /// @param system The line of music.
+    void drawSignatures(wxGraphicsContext& gc, const System& system) const;
+
     /// @brief Finds the event that a symbol belongs to.
     /// @param part The symbol.
     /// @return The event.
@@ -402,8 +453,9 @@ private:
     /// @param bars     Number of bars.
     /// @param left     Left end of the space.
     /// @param right    Right end of the space.
+    /// @param barline  The barline behind it.
     void placeJoinedRest(System& system, const std::vector<Measure>& measures, std::size_t first,
-                         std::size_t bars, double left, double right) const;
+                         std::size_t bars, double left, double right, double barline) const;
 
     /// @brief Finds the colour of a symbol.
     /// @param part       The symbol.

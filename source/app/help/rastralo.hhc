@@ -31,6 +31,7 @@
   <li><object type="text/sitemap"><param name="Name" value="Keys, transposing and upbeats"><param name="Local" value="keys.html"></object>
     <ul>
       <li><object type="text/sitemap"><param name="Name" value="Key signatures"><param name="Local" value="keys.html#key-signatures"></object>
+      <li><object type="text/sitemap"><param name="Name" value="Changes within a piece"><param name="Local" value="keys.html#changes-within-a-piece"></object>
       <li><object type="text/sitemap"><param name="Name" value="Transposing"><param name="Local" value="keys.html#transposing"></object>
       <li><object type="text/sitemap"><param name="Name" value="Black keys"><param name="Local" value="keys.html#black-keys"></object>
       <li><object type="text/sitemap"><param name="Name" value="Upbeats"><param name="Local" value="keys.html#upbeats"></object>

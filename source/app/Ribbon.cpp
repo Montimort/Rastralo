@@ -671,6 +671,34 @@ void Ribbon::createScorePage()
               [this] { return m_editor.score().joinsRests; },
               [=] { return shownCount() < voiceCount(); });
 
+    addExtentGroup(page);
+    addClefGroup(page);
+    addKeyGroup(page);
+    addTimeGroup(page);
+    addUpbeatGroup(page);
+    addTempoGroup(page);
+}
+
+void Ribbon::addExtentGroup(wxRibbonPage* page)
+{
+    // A barline, and an arrow that leads on from there
+    const Icon icon = drawIcon([](wxGraphicsContext& gc, const wxColour& colour) {
+        glyphs::setColour(gc, colour, 14);
+        gc.StrokeLine(7, 5, 7, 27);
+        gc.StrokeLine(11, kMiddle, 27, kMiddle);
+        gc.StrokeLine(21, 10, 27, kMiddle);
+        gc.StrokeLine(21, 22, 27, kMiddle);
+    });
+    addButton(addGroup(page, "Clef, key and time", icon), "From here on", icon,
+              "Switched on: the clef, key or time that you choose next starts here, and applies up "
+              "to the next change.\nA key or time starts with the bar, a clef at the selected "
+              "note or the cursor.\n"
+              "Switched off: it replaces the present one, wherever that applies",
+              [this] { m_startsHere = !m_startsHere; }, [this] { return m_startsHere; });
+}
+
+void Ribbon::addClefGroup(wxRibbonPage* page)
+{
     const auto clefIcon = [this](Clef clef) {
         return drawIcon([=](wxGraphicsContext& gc, const wxColour& colour) {
             constexpr double sp = 4;
@@ -681,11 +709,17 @@ void Ribbon::createScorePage()
     auto* clefs = addGroup(page, "Clef", clefIcon(Clef::Treble));
     for (const Clef clef : {Clef::Treble, Clef::Bass})
         addButton(clefs, clef == Clef::Treble ? "Treble" : "Bass", clefIcon(clef),
-                  "Clef of the selected voice", [this, clef] { m_editor.setClef(clef); },
-                  [this, clef] { return m_editor.score().voices[m_editor.voice()].clef == clef; });
+                  "Clef of the selected voice.\nTo change it within the piece, switch on "
+                  "\"From here on\" first",
+                  [this, clef] { m_editor.setClef(clef, extent()); },
+                  [this, clef] {
+                      const Voice& voice = m_editor.score().voices[m_editor.voice()];
+                      return voice.clefAt(m_editor.changeTime()) == clef;
+                  });
+}
 
-    addKeyGroup(page); // in the order in which they stand on the page
-
+void Ribbon::addTimeGroup(wxRibbonPage* page)
+{
     const auto timeIcon = [this](TimeSignature time) {
         return drawIcon([=](wxGraphicsContext& gc, const wxColour& colour) {
             constexpr double sp = 6;
@@ -696,10 +730,12 @@ void Ribbon::createScorePage()
     auto* times = addGroup(page, "Time", timeIcon(kTimes[0]));
     for (const TimeSignature& time : kTimes)
         addButton(times, "", timeIcon(time),
-                  "Time signature of the score", [this, time] { m_editor.setTimeSignature(time); },
-                  [this, time] { return m_editor.score().time == time; });
-    addUpbeatGroup(page);
-    addTempoGroup(page);
+                  "Time signature of all voices.\nTo change it within the piece, switch on "
+                  "\"From here on\" first",
+                  [this, time] { m_editor.setTimeSignature(time, extent()); },
+                  [this, time] {
+                      return m_editor.score().timeAt(m_editor.changeMeasure()) == time;
+                  });
 }
 
 void Ribbon::addVoiceVolumeGroups(wxRibbonPage* page)
@@ -1073,9 +1109,10 @@ void Ribbon::addKeyGroup(wxRibbonPage* page)
     m_key = new wxChoice(panel, wxID_ANY, wxDefaultPosition, wxDefaultSize, keyNames());
     m_key->SetToolTip("The sharps or flats at the start of every line, for all voices.\n"
                       "Notes that you enter afterwards follow them. Those that are there already "
-                      "keep their sound");
+                      "keep their sound.\n"
+                      "To change the key within the piece, switch on \"From here on\" first");
     m_key->Bind(wxEVT_CHOICE, [this](wxCommandEvent& event) {
-        m_editor.setKey({event.GetSelection() - KeySignature::kMax});
+        m_editor.setKey({event.GetSelection() - KeySignature::kMax}, extent());
     });
     auto* row = new wxBoxSizer(wxHORIZONTAL);
     row->Add(m_key, 0, wxALIGN_CENTRE_VERTICAL | wxALL, FromDIP(6));
@@ -1175,7 +1212,8 @@ void Ribbon::sync()
     }
 
     syncUpbeat();
-    m_key->SetSelection(m_editor.score().key.fifths + KeySignature::kMax);
+    m_key->SetSelection(m_editor.score().keyAt(m_editor.changeMeasure()).fifths
+                        + KeySignature::kMax);
 
     m_hasTempo->SetValue(m_editor.tempoMark().has_value());
     const int shown = m_editor.score().tempoAt(m_editor.selectionTime());

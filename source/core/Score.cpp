@@ -9,6 +9,38 @@ namespace
 {
 /// @brief Semitones above C, for the letters C to B.
 constexpr int kLetterSemitones[7] = {0, 2, 4, 5, 7, 9, 11};
+
+/// @brief Finds what applies at a place.
+/// @tparam T A signature or clef.
+/// @param first   What applies at the start of the score.
+/// @param changes What applies later, by the place it starts at.
+/// @param place   The place.
+/// @return The last one that starts there or earlier.
+template <class T>
+T valueAt(const T& first, const std::map<int, T>& changes, int place)
+{
+    const auto next = changes.upper_bound(place);
+    return next == changes.begin() ? first : std::prev(next)->second;
+}
+
+/// @brief Removes changes that change nothing.
+/// @tparam T A signature or clef.
+/// @param current What applies at the start of the score.
+/// @param changes What applies later, by the place it starts at.
+template <class T>
+void removeRepeated(T current, std::map<int, T>& changes)
+{
+    for (auto change = changes.begin(); change != changes.end();)
+    {
+        if (change->first <= 0 || change->second == current)
+        {
+            change = changes.erase(change);
+            continue;
+        }
+        current = change->second;
+        ++change;
+    }
+}
 } // namespace
 
 const char* dynamicName(Dynamic dynamic)
@@ -177,14 +209,80 @@ int Score::duration() const
     return longest;
 }
 
+Clef Voice::clefAt(int tick) const
+{
+    return valueAt(clef, clefChanges, tick);
+}
+
+TimeSignature Score::timeAt(int measure) const
+{
+    return valueAt(time, timeChanges, measure);
+}
+
+KeySignature Score::keyAt(int measure) const
+{
+    return valueAt(key, keyChanges, measure);
+}
+
+bool Score::hasSignatureChange(int measure) const
+{
+    return timeChanges.count(measure) > 0 || keyChanges.count(measure) > 0;
+}
+
+bool Score::hasClefChange(int start, int end) const
+{
+    return std::any_of(voices.begin(), voices.end(), [&](const Voice& voice) {
+        const auto change = voice.clefChanges.lower_bound(start);
+        return change != voice.clefChanges.end() && change->first < end;
+    });
+}
+
 int Score::measureStart(int measure) const
 {
-    return measure == 0 ? 0 : measure * time.ticks() - missingTicks();
+    if (measure <= 0)
+        return 0;
+    int start = -missingTicks();
+    int from = 0; // the first measure with the current time signature
+    int length = time.ticks();
+    for (const auto& [first, changed] : timeChanges)
+    {
+        if (first >= measure)
+            break;
+        start += (first - from) * length;
+        from = first;
+        length = changed.ticks();
+    }
+    return start + (measure - from) * length;
 }
 
 int Score::measureLength(int measure) const
 {
-    return measure == 0 ? time.ticks() - missingTicks() : time.ticks();
+    return timeAt(measure).ticks() - (measure == 0 ? missingTicks() : 0);
+}
+
+int Score::measureAt(int tick) const
+{
+    int left = tick + missingTicks(); // from the first measure with the current time signature
+    int from = 0;
+    int length = time.ticks();
+    for (const auto& [first, changed] : timeChanges)
+    {
+        const int span = (first - from) * length;
+        if (left < span)
+            break;
+        left -= span;
+        from = first;
+        length = changed.ticks();
+    }
+    return from + left / length;
+}
+
+void tidyChanges(Score& score)
+{
+    removeRepeated(score.time, score.timeChanges);
+    removeRepeated(score.key, score.keyChanges);
+    for (Voice& voice : score.voices)
+        removeRepeated(voice.clef, voice.clefChanges);
 }
 
 int Score::tempoAt(int tick) const
@@ -259,7 +357,10 @@ void tidyStaves(std::vector<Voice>& voices)
     {
         voices[v].entry.sharesStaff = entries[v].sharesStaff;
         if (entries[v].sharesStaff)
+        {
             voices[v].clef = voices[v - 1].clef;
+            voices[v].clefChanges = voices[v - 1].clefChanges;
+        }
     }
 }
 
@@ -339,6 +440,8 @@ Score sheetOf(const Score& score)
     sheet.paper = score.paper;
     sheet.time = score.time;
     sheet.key = score.key;
+    sheet.timeChanges = score.timeChanges;
+    sheet.keyChanges = score.keyChanges;
     sheet.upbeat = score.upbeat;
     sheet.joinsRests = score.joinsRests;
     sheet.marks = score.marks;
@@ -558,8 +661,9 @@ void divideStaff(const Score& score, Measure& measure, int lower)
 /// Those of a voice by itself are there already. They are repeated in the other voice.
 /// @param score   The score.
 /// @param measure The bar with its symbols in order, which is changed.
+/// @param key     The key signature of the bar.
 /// @param lower   Index of the lower voice. The upper one is before it.
-void addSharedAccidentals(const Score& score, Measure& measure, int lower)
+void addSharedAccidentals(const Score& score, Measure& measure, KeySignature key, int lower)
 {
     std::map<int, int> alterations; // on the staff, by step
     for (Part& part : measure.parts)
@@ -574,8 +678,8 @@ void addSharedAccidentals(const Score& score, Measure& measure, int lower)
             const Pitch& pitch = pitches[p];
             if (isTiedFromPrevious(events, part.event, pitch))
                 continue;
-            int& current = alterations.try_emplace(pitch.step, score.key.alterOf(pitch.step))
-                               .first->second;
+            int& current =
+                alterations.try_emplace(pitch.step, key.alterOf(pitch.step)).first->second;
             if (current != pitch.alter)
                 part.accidentals[p] = pitch.alter;
             current = pitch.alter;
@@ -596,6 +700,7 @@ std::vector<Measure> buildMeasures(const Score& score)
         const std::vector<Triplet> triplets = tripletsOf(events);
         auto triplet = triplets.begin(); // the current or next one
         std::map<int, int> alterations; // in the current measure, by step, if there were any
+        KeySignature key = score.key;   // of the current measure
         std::size_t m = 0;
         int time = 0;
         for (std::size_t i = 0; i < events.size(); ++i)
@@ -630,7 +735,7 @@ std::vector<Measure> buildMeasures(const Score& score)
                     if (isTiedFromPrevious(events, i, pitch))
                         continue;
                     int& current =
-                        alterations.try_emplace(pitch.step, score.key.alterOf(pitch.step))
+                        alterations.try_emplace(pitch.step, key.alterOf(pitch.step))
                             .first->second;
                     if (current != pitch.alter)
                     {
@@ -648,21 +753,25 @@ std::vector<Measure> buildMeasures(const Score& score)
                     alterations.clear();
                     if (++m == measures.size())
                         measures.push_back(empty);
+                    key = score.keyAt(static_cast<int>(m));
                 }
             }
             time += event.value.ticks();
         }
     }
 
+    for (std::size_t m = 0; m < measures.size(); ++m)
+        measures[m].time = score.timeAt(static_cast<int>(m));
     for (Measure& measure : measures)
         std::stable_sort(measure.parts.begin(), measure.parts.end(),
                          [](const Part& a, const Part& b) { return a.tick < b.tick; });
     for (std::size_t voice = 1; voice < score.voices.size(); ++voice)
         if (score.voices[voice].entry.sharesStaff)
-            for (Measure& measure : measures)
+            for (std::size_t m = 0; m < measures.size(); ++m)
             {
-                divideStaff(score, measure, static_cast<int>(voice));
-                addSharedAccidentals(score, measure, static_cast<int>(voice));
+                divideStaff(score, measures[m], static_cast<int>(voice));
+                addSharedAccidentals(score, measures[m], score.keyAt(static_cast<int>(m)),
+                                     static_cast<int>(voice));
             }
     return measures;
 }
@@ -679,7 +788,7 @@ std::vector<std::vector<std::size_t>> beamGroupsOf(const Score& score, const Mea
                                                    std::size_t voice,
                                                    const std::vector<std::size_t>& indices)
 {
-    const TimeSignature time = score.time;
+    const TimeSignature time = measure.time;
     const bool compound = time.beatUnit == 8 && time.beats % 3 == 0;
     const int beat = compound ? 3 * kTicksPerWhole / 8 : kTicksPerWhole / 4;
 

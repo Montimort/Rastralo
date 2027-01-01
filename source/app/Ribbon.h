@@ -168,6 +168,25 @@ private:
     /// @param page The tab to add it to.
     void addUpbeatGroup(wxRibbonPage* page);
 
+    /// @brief Adds the button that decides where another clef, key or time signature applies.
+    /// @param page The page to add it to.
+    void addExtentGroup(wxRibbonPage* page);
+
+    /// @brief Adds the buttons for the clefs.
+    /// @param page The page to add them to.
+    void addClefGroup(wxRibbonPage* page);
+
+    /// @brief Adds the buttons for the time signatures.
+    /// @param page The page to add them to.
+    void addTimeGroup(wxRibbonPage* page);
+
+    /// @brief Tells where another clef, key or time signature applies.
+    /// @return What is chosen with the button.
+    Editor::Extent extent() const
+    {
+        return m_startsHere ? Editor::Extent::FromHere : Editor::Extent::Section;
+    }
+
     /// @brief Adds the list of key signatures.
     /// @param page The page to add it to.
     void addKeyGroup(wxRibbonPage* page);
@@ -199,6 +218,7 @@ private:
     Editor& m_editor;                    ///< The editor to work on.
     const Commands m_commands;           ///< What the window does for the ribbon.
     SoundSettings m_sound;               ///< The sound settings as shown.
+    bool m_startsHere = false;           ///< See extent().
     wxChoice* m_key = nullptr;           ///< Chooses the key signature, from seven flats on.
     wxChoice* m_upbeat = nullptr;        ///< Chooses the length of the upbeat.
     std::vector<int> m_upbeatTicks;      ///< The lengths offered there, in ticks.

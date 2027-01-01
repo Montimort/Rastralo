@@ -855,7 +855,7 @@ void MainFrame::editorChanged()
             planTempos(m_editor.score(), m_playedSections, m_sound.allVoices));
     m_ribbon->sync();
     m_voiceBar->sync();
-    m_piano->setSpelling(m_editor.score().key, m_editor.input().preferFlats);
+    m_piano->setSpelling(m_editor.inputKey(), m_editor.input().preferFlats);
     showPosition();
     showPageAndZoom();
     suggestLargerPaper();

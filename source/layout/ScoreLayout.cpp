@@ -12,6 +12,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <numeric>
+#include <tuple>
 #include <utility>
 
 namespace
@@ -21,6 +23,8 @@ constexpr double kClefWidth = 4.2 * kSpace;        ///< Space for the clef.
 constexpr double kTimeWidth = 2.6 * kSpace;        ///< Space for the time signature.
 constexpr double kBarPadding = 1.2 * kSpace;       ///< Space between a barline and the first note.
 constexpr double kAccidentalWidth = 1.15 * kSpace; ///< Space for each accidental.
+constexpr double kClefChangeWidth = 2.9 * kSpace;  ///< Space for a clef within a line.
+constexpr double kSignatureGap = 0.7 * kSpace;     ///< Space before signatures within a line.
 constexpr double kStemLength = 3.5 * kSpace;       ///< Usual length of a stem.
 
 const wxColour kInk(20, 20, 20);     ///< Colour of the music.
@@ -155,16 +159,70 @@ struct Column
     std::map<std::size_t, Clash> clashes; ///< By index of the lower voice's part.
     std::size_t begin = 0;  ///< Index of the first part.
     std::size_t end = 0;    ///< Index behind the last part.
-    double accidentals = 0; ///< Space left of the heads.
+    std::size_t clefs = 0;  ///< The most clefs on a staff that change before it.
+    double accidentals = 0; ///< Space left of the heads, behind the clefs.
     double notes = 0;       ///< Space from the heads to the next column.
 };
+
+/// @brief The changes of a clef in a span of time.
+using ClefChanges = std::vector<std::pair<int, Clef>>;
+
+/// @brief Finds changes of a clef.
+/// @param voice The voice.
+/// @param start Start in ticks from the start of the score.
+/// @param end   End in ticks, which is not included.
+/// @return The changes with their times.
+ClefChanges clefsWithin(const Voice& voice, int start, int end)
+{
+    return {voice.clefChanges.lower_bound(start),
+            voice.clefChanges.lower_bound(std::max(start, end))};
+}
+
+/// @brief Finds the most changes of a clef that any staff has in a span of time.
+/// @param score The score.
+/// @param start Start in ticks from the start of the score.
+/// @param end   End in ticks, which is not included.
+/// @return Their number.
+std::size_t mostClefs(const Score& score, int start, int end)
+{
+    std::size_t most = 0;
+    for (const Voice& voice : score.voices)
+        most = std::max(most, clefsWithin(voice, start, end).size());
+    return most;
+}
+
+/// @brief Finds the time from which on clefs are written before the barline.
+/// @param score   The score.
+/// @param measure The measure before this barline.
+/// @param number  Its index.
+/// @return Just after the start of its last symbol, or of an empty measure; in ticks from the
+///         start of the score.
+int lastClefsFrom(const Score& score, const Measure& measure, std::size_t number)
+{
+    return score.measureStart(static_cast<int>(number)) + 1
+           + (measure.parts.empty() ? 0 : measure.parts.back().tick);
+}
+
+/// @brief Calculates the space for the clefs before a barline.
+/// @param score   The score.
+/// @param measure The measure before it.
+/// @param number  Its index.
+/// @return The natural width.
+double lastClefsWidth(const Score& score, const Measure& measure, std::size_t number)
+{
+    const int end = score.measureStart(static_cast<int>(number) + 1) + 1;
+    return static_cast<double>(mostClefs(score, lastClefsFrom(score, measure, number), end))
+           * kClefChangeWidth;
+}
 
 /// @brief Groups the parts of a measure into columns and finds their natural widths.
 /// @param score   The score.
 /// @param measure The measure.
+/// @param number  Its index.
 /// @return The columns from left to right.
-std::vector<Column> buildColumns(const Score& score, const Measure& measure)
+std::vector<Column> buildColumns(const Score& score, const Measure& measure, std::size_t number)
 {
+    const int start = score.measureStart(static_cast<int>(number));
     const auto pitchesOf = [&](const Part& part) -> const std::vector<Pitch>& {
         return score.voices[static_cast<std::size_t>(part.voice)].events[part.event].pitches;
     };
@@ -176,6 +234,9 @@ std::vector<Column> buildColumns(const Score& score, const Measure& measure)
         Column column;
         column.begin = begin;
         column.end = begin;
+        // A clef at the start of the bar is before the barline.
+        const int previous = begin > 0 ? parts[begin - 1].tick : 0;
+        column.clefs = mostClefs(score, start + previous + 1, start + parts[begin].tick + 1);
         bool dotted = false;
         double shift = 0;
         for (; column.end < parts.size() && parts[column.end].tick == parts[begin].tick;
@@ -242,12 +303,14 @@ constexpr double kFermataHeight = 1.4 * kSpace; ///< Height of a fermata.
 /// @brief Calculates the natural width of the notes in a measure.
 /// @param score   The score.
 /// @param measure The measure.
+/// @param number  Its index.
 /// @return The width; an empty measure has some, too.
-double notesWidth(const Score& score, const Measure& measure)
+double notesWidth(const Score& score, const Measure& measure, std::size_t number)
 {
     double width = kBarPadding;
-    for (const Column& column : buildColumns(score, measure))
-        width += column.accidentals + column.notes;
+    for (const Column& column : buildColumns(score, measure, number))
+        width += static_cast<double>(column.clefs) * kClefChangeWidth + column.accidentals
+                 + column.notes;
     return std::max(width, 6 * kSpace);
 }
 
@@ -293,8 +356,9 @@ double ScoreLayout::naturalWidth(const Measure& measure, std::size_t number) con
             if (!isRepeat(mark) && !isEnding(mark))
                 marksWidth += kSignWidth
                               + static_cast<double>(std::strlen(markText(mark))) * 0.6 * kMarkSize;
-    return std::max(notesWidth(m_score, measure), marksWidth) + repeatWidth(number, Mark::RepeatStart)
-           + repeatWidth(number, Mark::RepeatEnd);
+    return std::max(notesWidth(m_score, measure, number), marksWidth)
+           + repeatWidth(number, Mark::RepeatStart) + repeatWidth(number, Mark::RepeatEnd)
+           + lastClefsWidth(m_score, measure, number);
 }
 
 bool ScoreLayout::hasBrace(const Instrument& instrument) const
@@ -347,21 +411,94 @@ const Event& ScoreLayout::eventOf(const Part& part) const
     return m_score.voices[part.voice].events[part.event];
 }
 
-double ScoreLayout::yOf(const System& system, int voice, int step) const
+double ScoreLayout::yOf(const System& system, int voice, int step, int time) const
 {
     return system.staffBottoms[voice]
-           - (step - bottomLineStep(m_score.voices[voice].clef)) * kSpace / 2;
+           - (step - bottomLineStep(m_score.voices[voice].clefAt(time))) * kSpace / 2;
+}
+
+int ScoreLayout::bottomStepAt(const PlacedPart& placed) const
+{
+    return bottomLineStep(m_score.voices[placed.part.voice].clefAt(placed.time));
+}
+
+ScoreLayout::PlacedSignature ScoreLayout::signatureOf(std::size_t measure) const
+{
+    PlacedSignature result;
+    result.measure = static_cast<int>(measure);
+    if (!m_score.hasSignatureChange(result.measure))
+        return result;
+    result.right = kSignatureGap;
+    if (const auto key = m_score.keyChanges.find(result.measure); key != m_score.keyChanges.end())
+    {
+        result.key = key->second;
+        // Without sharps or flats, there would be nothing to see.
+        if (key->second.fifths == 0)
+            result.cancelled = m_score.keyAt(result.measure - 1);
+        result.right +=
+            glyphs::keySignatureWidth(result.cancelled.value_or(key->second)) * kSpace;
+    }
+    if (const auto time = m_score.timeChanges.find(result.measure);
+        time != m_score.timeChanges.end())
+    {
+        result.time = time->second;
+        result.right += kTimeWidth;
+    }
+    return result;
+}
+
+void ScoreLayout::placeLastClefs(System& system, const Measure& measure, std::size_t number,
+                                 double right) const
+{
+    const int end = m_score.measureStart(static_cast<int>(number) + 1) + 1;
+    for (std::size_t v = 0; v < m_score.voices.size(); ++v)
+    {
+        if (!startsStaff(v))
+            continue;
+        const ClefChanges clefs =
+            clefsWithin(m_score.voices[v], lastClefsFrom(m_score, measure, number), end);
+        double x = right - (static_cast<double>(clefs.size()) - 0.5) * kClefChangeWidth;
+        for (const auto& [time, clef] : clefs)
+        {
+            system.clefs.push_back({static_cast<int>(v), clef, time, x});
+            x += kClefChangeWidth;
+        }
+    }
 }
 
 void ScoreLayout::placeMeasure(System& system, const Measure& measure, std::size_t number,
                                double x, double scale) const
 {
-    const std::vector<Column> columns = buildColumns(m_score, measure);
+    const std::vector<Column> columns = buildColumns(m_score, measure, number);
+    const int start = m_score.measureStart(static_cast<int>(number));
     const std::size_t firstPart = system.parts.size();
 
     std::vector<double> lefts;
     for (const Column& column : columns)
     {
+        const double clefsWidth = static_cast<double>(column.clefs) * kClefChangeWidth * scale;
+        if (column.clefs > 0)
+        {
+            const int previous = column.begin > 0 ? measure.parts[column.begin - 1].tick : 0;
+            const int tick = measure.parts[column.begin].tick;
+            for (std::size_t v = 0; v < m_score.voices.size(); ++v)
+            {
+                if (!startsStaff(v))
+                    continue;
+                const ClefChanges clefs =
+                    clefsWithin(m_score.voices[v], start + previous + 1, start + tick + 1);
+                const double width = kClefChangeWidth * scale;
+                double right = x + clefsWidth - width * static_cast<double>(clefs.size());
+                for (const auto& [time, clef] : clefs)
+                {
+                    right += width;
+                    // Close to the note that it belongs to
+                    system.clefs.push_back(
+                        {static_cast<int>(v), clef, time, right - kClefChangeWidth / 2});
+                }
+            }
+        }
+        x += clefsWidth;
         lefts.push_back(x);
         for (std::size_t i = column.begin; i < column.end; ++i)
         {
@@ -369,11 +506,11 @@ void ScoreLayout::placeMeasure(System& system, const Measure& measure, std::size
             placed.part = measure.parts[i];
             placed.left = x;
             placed.x = x + column.accidentals * scale + 0.9 * kSpace;
-            placed.time = m_score.measureStart(static_cast<int>(number)) + placed.part.tick;
+            placed.time = start + placed.part.tick;
             const std::vector<Pitch>& pitches = eventOf(placed.part).pitches;
             if (!pitches.empty())
                 placed.stemUp = pitches.front().step + pitches.back().step
-                                < 2 * (bottomLineStep(m_score.voices[placed.part.voice].clef) + 4);
+                                < 2 * (bottomStepAt(placed) + 4);
             if (placed.part.side != Side::Alone)
                 placed.stemUp = placed.part.side == Side::Upper;
             if (const auto clash = column.clashes.find(i); clash != column.clashes.end())
@@ -432,7 +569,7 @@ void ScoreLayout::placeArticulations(PlacedPart& placed) const
     const Event& event = eventOf(placed.part);
     if (event.isRest() || placed.part.continuation)
         return;
-    const int bottomStep = bottomLineStep(m_score.voices[placed.part.voice].clef);
+    const int bottomStep = bottomStepAt(placed);
     for (const Articulation articulation : event.articulations)
     {
         // At the head, or away from the other voice; marcato is always above if possible.
@@ -482,7 +619,6 @@ void ScoreLayout::shiftRests(System& system, std::size_t firstPart) const
             continue;
         const bool isUpper = part.side == Side::Upper;
         const int direction = isUpper ? 1 : -1;
-        const int middle = bottomLineStep(m_score.voices[part.voice].clef) + 4;
         // A whole rest hangs from its line, above the centre; a half rest sits on the centre.
         const bool isBlock = part.value.denominator <= 2;
         int shift = isUpper && part.value.denominator == 1 ? 2 : 4;
@@ -497,7 +633,7 @@ void ScoreLayout::shiftRests(System& system, std::size_t firstPart) const
                 || pitches.empty() || !isTogether)
                 continue;
             const int closest = isUpper ? pitches.back().step : pitches.front().step;
-            int distance = direction * (closest - middle);
+            int distance = direction * (closest - bottomStepAt(system.parts[j]) - 4);
             for (const PlacedArticulation& sign : system.parts[j].articulations)
                 if (sign.isAbove == isUpper)
                     distance = std::max(distance,
@@ -592,30 +728,36 @@ void ScoreLayout::drawTriplets(wxGraphicsContext& gc, const System& system) cons
 void ScoreLayout::placeBeams(System& system, const std::vector<std::size_t>& group) const
 {
     const int voice = system.parts[group.front()].part.voice;
-    const int bottomStep = bottomLineStep(m_score.voices[voice].clef);
-    const auto relativeY = [&](int step) { return -(step - bottomStep) * kSpace / 2; };
     const auto part = [&](std::size_t i) -> PlacedPart& { return system.parts[group[i]]; };
     const auto pitches = [&](std::size_t i) -> const std::vector<Pitch>& {
         return eventOf(part(i).part).pitches;
     };
 
+    // Heights above the lowest staff line, as the clef may change below the beam
+    const auto lowest = [&](std::size_t i) {
+        return pitches(i).front().step - bottomStepAt(part(i));
+    };
+    const auto highest = [&](std::size_t i) {
+        return pitches(i).back().step - bottomStepAt(part(i));
+    };
+
     // One direction for all, decided by the outermost notes
-    int low = pitches(0).front().step;
-    int high = pitches(0).back().step;
+    int low = lowest(0);
+    int high = highest(0);
     int shortest = 8;
     for (std::size_t i = 0; i < group.size(); ++i)
     {
-        low = std::min(low, pitches(i).front().step);
-        high = std::max(high, pitches(i).back().step);
+        low = std::min(low, lowest(i));
+        high = std::max(high, highest(i));
         shortest = std::max(shortest, part(i).part.value.denominator);
     }
     const Side place = part(0).part.side;
     const bool up =
-        place == Side::Alone ? low + high < 2 * (bottomStep + 4) : place == Side::Upper;
+        place == Side::Alone ? low + high < 2 * 4 : place == Side::Upper;
     const double side = up ? -1.0 : 1.0; // from the heads towards the beam
     const auto x = [&](std::size_t i) { return glyphs::stemX(part(i).x, kSpace, up); };
     const auto outerY = [&](std::size_t i) {
-        return relativeY(up ? pitches(i).back().step : pitches(i).front().step);
+        return -(up ? highest(i) : lowest(i)) * kSpace / 2;
     };
 
     // The beam follows the outer notes, but never steeply.
@@ -628,7 +770,7 @@ void ScoreLayout::placeBeams(System& system, const std::vector<std::size_t>& gro
     // Move it out until every stem is long enough and reaches the middle line.
     double start = outerY(0) + side * length;
     for (std::size_t i = 0; i < group.size(); ++i)
-        for (const double tip : {outerY(i) + side * length, relativeY(bottomStep + 4)})
+        for (const double tip : {outerY(i) + side * length, -2 * kSpace})
             start = up ? std::min(start, tip - offset(i)) : std::max(start, tip - offset(i));
     const auto tipAt = [&](double at) { return start + slope * (at - x(0)); };
 
@@ -690,7 +832,7 @@ std::vector<ScoreLayout::StaffNeeds> ScoreLayout::staffNeeds(const System& syste
             needs.above = std::max(needs.above, -stemTip(placed) - 5.5 * kSpace);
             needs.below = std::max(needs.below, stemTip(placed) - 1.5 * kSpace);
         }
-        const int bottomStep = bottomLineStep(m_score.voices[placed.part.voice].clef);
+        const int bottomStep = bottomStepAt(placed);
         for (const PlacedArticulation& sign : placed.articulations)
         {
             needs.above = std::max(needs.above, -sign.outerY() - 5.5 * kSpace);
@@ -770,18 +912,31 @@ ScoreLayout::ScoreLayout(const Score& score, double width, Purpose purpose)
     const int duration = score.duration();
     while (static_cast<int>(measures.size()) <= m_score.measureAt(duration))
         measures.push_back({{}, std::vector<int>(m_score.voices.size())});
+    const auto hasChange = [&](std::size_t m) {
+        const int measure = static_cast<int>(m);
+        return m_score.hasSignatureChange(measure)
+               || m_score.hasClefChange(m_score.measureStart(measure),
+                                        m_score.measureStart(measure + 1));
+    };
     // The empty bar at the end is only for entering notes, unless something belongs to it.
     std::size_t printed = measures.size();
     if (measures.size() > 1
         && duration <= m_score.measureStart(static_cast<int>(measures.size()) - 1)
         && m_score.marks.count(static_cast<int>(measures.size()) - 1) == 0
-        && !m_score.hasTempoMark(measures.size() - 1, measures.size()))
+        && !m_score.hasTempoMark(measures.size() - 1, measures.size())
+        && !hasChange(measures.size() - 1))
         --printed;
     if (purpose == Purpose::Print)
         measures.resize(printed);
     const std::vector<std::size_t> joined = joinRests(measures, printed);
     const auto widthOf = [&](std::size_t m) {
-        return joined[m] > 1 ? kJoinedWidth : naturalWidth(measures[m], m);
+        return joined[m] > 1 ? kJoinedWidth + lastClefsWidth(m_score, measures[m + joined[m] - 1],
+                                                             m + joined[m] - 1)
+                             : naturalWidth(measures[m], m);
+    };
+    // Signatures at the start of a system stand before its first measure.
+    const auto signatureWidth = [&](std::size_t m) {
+        return m < measures.size() ? signatureOf(m).right : 0.0;
     };
     const double staffLeft = kMargin + namesWidth();
     const double right = width - kMargin;
@@ -796,25 +951,37 @@ ScoreLayout::ScoreLayout(const Score& score, double width, Purpose purpose)
 
     for (std::size_t begin = 0; begin < measures.size();)
     {
-        const double left = staffLeft + kClefWidth + glyphs::keySignatureWidth(m_score.key) * kSpace
-                            + (begin == 0 ? kTimeWidth : 0);
+        const int firstBar = static_cast<int>(begin);
+        const double left =
+            staffLeft + kClefWidth + glyphs::keySignatureWidth(m_score.keyAt(firstBar)) * kSpace
+            + (begin == 0 || m_score.timeChanges.count(firstBar) > 0 ? kTimeWidth : 0);
 
         // Take as many measures as fit, but at least one.
         const std::size_t limit = begin < printed ? printed : measures.size();
         std::size_t end = begin;
         double used = 0;
+        std::vector<std::pair<std::size_t, double>> breaks; // earlier ones, with their widths
         while (end < limit)
         {
-            const double measureWidth = widthOf(end);
+            const double measureWidth = widthOf(end) + (end > begin ? signatureWidth(end) : 0);
             if (end > begin && left + used + measureWidth > right)
                 break;
+            if (end > begin)
+                breaks.emplace_back(end, used);
             used += measureWidth;
             end += joined[end];
         }
+        // Signatures of the next system are announced at the end of this one.
+        while (!breaks.empty() && left + used + signatureWidth(end) > right)
+        {
+            std::tie(end, used) = breaks.back();
+            breaks.pop_back();
+        }
+        const double announced = signatureWidth(end);
 
         // Stretch to the right margin, except for the last system. A single
         // measure that is too wide gets squeezed instead.
-        const double available = right - left;
+        const double available = right - left - announced;
         const double scale = end < limit || used > available ? available / used : 1.0;
 
         // The empty bar takes what is left of the last system, or else one of its own.
@@ -832,22 +999,44 @@ ScoreLayout::ScoreLayout(const Score& score, double width, Purpose purpose)
         double x = left;
         for (std::size_t m = begin; m < end; m += joined[m])
         {
-            const double measureEnd = x + widthOf(m) * scale;
+            const double signature = m > begin ? signatureWidth(m) * scale : 0;
+            const double measureEnd = x + signature + widthOf(m) * scale;
+            // A repeat is a part of the barline, before the signatures.
+            const double repeat = repeatWidth(m, Mark::RepeatStart) * scale;
+            if (signature > 0)
+            {
+                system.signatures.push_back(signatureOf(m));
+                system.signatures.back().left += x + repeat;
+                system.signatures.back().right += x + repeat;
+            }
+            const std::size_t last = m + joined[m] - 1;
+            const double lastClefs = lastClefsWidth(m_score, measures[last], last) * scale;
+            const double clefsRight = measureEnd - repeatWidth(last, Mark::RepeatEnd) * scale;
+            placeLastClefs(system, measures[last], last, clefsRight);
             if (joined[m] > 1)
             {
-                placeJoinedRest(system, measures, m, joined[m], x, measureEnd);
+                placeJoinedRest(system, measures, m, joined[m], x + signature,
+                                measureEnd - lastClefs, measureEnd);
                 x = measureEnd;
                 continue;
             }
             // Notes spread out if signs above the bar make it wider.
-            const double notesLeft = x + repeatWidth(m, Mark::RepeatStart) * scale;
-            const double notesRight = measureEnd - repeatWidth(m, Mark::RepeatEnd) * scale;
-            const double noteScale = (notesRight - notesLeft) / notesWidth(m_score, measures[m]);
+            const double notesLeft = x + repeat + signature;
+            const double notesRight = clefsRight - lastClefs;
+            const double noteScale =
+                (notesRight - notesLeft) / notesWidth(m_score, measures[m], m);
             placeMeasure(system, measures[m], m, notesLeft + kBarPadding * noteScale, noteScale);
             x = measureEnd;
             system.barlines.push_back(x);
         }
         system.right = x;
+        system.staffRight = x + announced;
+        if (announced > 0)
+        {
+            system.signatures.push_back(signatureOf(end));
+            system.signatures.back().left += x;
+            system.signatures.back().right += x;
+        }
         placeSlurs(system, slurs);
         placeAnnotations(system);
         const double signTexts = placeSigns(system);
@@ -962,8 +1151,8 @@ int ScoreLayout::voiceAt(const System& system, int voice, const wxPoint2DDouble&
         else
         {
             const double tip = bottom + stemTip(placed);
-            const double low = yOf(system, part.voice, pitches.front().step);
-            const double high = yOf(system, part.voice, pitches.back().step);
+            const double low = yOf(system, part.voice, pitches.front().step, placed.time);
+            const double high = yOf(system, part.voice, pitches.back().step, placed.time);
             const bool hasStem = part.value.denominator > 1;
             from = (hasStem && placed.stemUp ? tip : high) - 0.5 * kSpace;
             to = (hasStem && !placed.stemUp ? tip : low) + 0.5 * kSpace;
@@ -1032,8 +1221,15 @@ std::vector<std::size_t> ScoreLayout::joinRests(const std::vector<Measure>& meas
         const auto tempo = m_score.tempos.upper_bound(start);
         const bool changesInside = tempo != m_score.tempos.end()
                                    && tempo->first < m_score.measureStart(static_cast<int>(end));
-        if (isEmpty(first) && !changesInside)
-            while (end < printed && isEmpty(end) && !m_score.hasTempoMark(end, end + 1))
+        // So is a new signature, but a clef in front of the barline before them.
+        const auto clefChanges = [&](int from, std::size_t measure) {
+            return m_score.hasClefChange(from,
+                                         m_score.measureStart(static_cast<int>(measure) + 1));
+        };
+        if (isEmpty(first) && !changesInside && !clefChanges(start + 1, first))
+            while (end < printed && isEmpty(end) && !m_score.hasTempoMark(end, end + 1)
+                   && !m_score.hasSignatureChange(static_cast<int>(end))
+                   && !clefChanges(m_score.measureStart(static_cast<int>(end)), end))
                 ++end;
         joined[first] = end - first;
         first = end;
@@ -1043,7 +1239,7 @@ std::vector<std::size_t> ScoreLayout::joinRests(const std::vector<Measure>& meas
 
 void ScoreLayout::placeJoinedRest(System& system, const std::vector<Measure>& measures,
                                   std::size_t first, std::size_t bars, double left,
-                                  double right) const
+                                  double right, double barline) const
 {
     const int start = m_score.measureStart(static_cast<int>(first));
     const int end = m_score.measureStart(static_cast<int>(first + bars));
@@ -1064,7 +1260,7 @@ void ScoreLayout::placeJoinedRest(System& system, const std::vector<Measure>& me
             placed.isJoined = true;
             system.parts.push_back(std::move(placed));
         }
-        system.barlines.push_back(right);
+        system.barlines.push_back(barline);
     }
 }
 
@@ -1090,7 +1286,7 @@ std::vector<std::size_t> ScoreLayout::partsWithin(const System& system,
         const std::vector<Pitch>& pitches = eventOf(placed.part).pitches;
         if ((frame.GetTop() <= staffBottom && frame.GetBottom() >= staffBottom - 4 * kSpace)
             || std::any_of(pitches.begin(), pitches.end(), [&](const Pitch& pitch) {
-                   return isInside(yOf(system, voice, pitch.step));
+                   return isInside(yOf(system, voice, pitch.step, placed.time));
                }))
             found.push_back(i);
     }
@@ -1131,7 +1327,7 @@ void ScoreLayout::drawSystem(wxGraphicsContext& gc, std::size_t index,
     const bool isEnd = m_purpose == Purpose::Print && index + 1 == m_systems.size()
                        && repeatWidth(lastMeasure, Mark::RepeatEnd) == 0;
     const double thickLeft = system.right + 0.4 * kSpace;
-    const double right = isEnd ? thickLeft : system.right;
+    const double right = isEnd ? thickLeft : system.staffRight;
 
     gc.SetPen(wxPen(wxColour(90, 90, 90), 1));
     for (std::size_t v = 0; v < system.staffBottoms.size(); ++v)
@@ -1164,22 +1360,7 @@ void ScoreLayout::drawSystem(wxGraphicsContext& gc, std::size_t index,
         drawText(gc, wxString::Format("%d", *system.barNumber), system.left,
                  top - 1.6 * kSpace - kBarNumberSize * kLineSpacing, kBarNumberSize, 0, m_width,
                  wxFontInfo().Family(wxFONTFAMILY_ROMAN), kInk);
-    glyphs::setColour(gc, kInk, kSpace);
-    for (std::size_t v = 0; v < system.staffBottoms.size(); ++v)
-    {
-        if (!startsStaff(v))
-            continue;
-        glyphs::clef(gc, system.left + 2 * kSpace, system.staffBottoms[v], kSpace,
-                     m_score.voices[v].clef);
-        glyphs::keySignature(gc, system.left + kClefWidth, system.staffBottoms[v], kSpace,
-                             m_score.voices[v].clef, m_score.key);
-        if (index == 0)
-            glyphs::timeSignature(gc,
-                                  system.left + kClefWidth
-                                      + glyphs::keySignatureWidth(m_score.key) * kSpace
-                                      + kTimeWidth / 2 - 2,
-                                  system.staffBottoms[v], kSpace, m_score.time, kInk);
-    }
+    drawSignatures(gc, system);
 
     for (std::size_t i = 0; i < system.parts.size(); ++i)
     {
@@ -1236,6 +1417,47 @@ void ScoreLayout::drawSystem(wxGraphicsContext& gc, std::size_t index,
     drawTempos(gc, system);
 }
 
+void ScoreLayout::drawSignatures(wxGraphicsContext& gc, const System& system) const
+{
+    const int first = static_cast<int>(system.firstMeasure);
+    const int start = m_score.measureStart(first);
+    const KeySignature key = m_score.keyAt(first);
+    glyphs::setColour(gc, kInk, kSpace);
+    for (std::size_t v = 0; v < system.staffBottoms.size(); ++v)
+    {
+        if (!startsStaff(v))
+            continue;
+        const Voice& voice = m_score.voices[v];
+        const double bottom = system.staffBottoms[v];
+        glyphs::clef(gc, system.left + 2 * kSpace, bottom, kSpace, voice.clefAt(start));
+        glyphs::keySignature(gc, system.left + kClefWidth, bottom, kSpace, voice.clefAt(start),
+                             key);
+        if (first == 0 || m_score.timeChanges.count(first) > 0)
+            glyphs::timeSignature(gc,
+                                  system.left + kClefWidth
+                                      + glyphs::keySignatureWidth(key) * kSpace + kTimeWidth / 2
+                                      - 2,
+                                  bottom, kSpace, m_score.timeAt(first), kInk);
+
+        for (const PlacedSignature& changed : system.signatures)
+        {
+            const Clef clef = voice.clefAt(m_score.measureStart(changed.measure));
+            glyphs::setColour(gc, kInk, kSpace);
+            if (changed.key)
+                glyphs::keySignature(gc, changed.left + kSignatureGap, bottom, kSpace, clef,
+                                     changed.cancelled.value_or(*changed.key),
+                                     changed.cancelled.has_value());
+            if (changed.time)
+                glyphs::timeSignature(gc, changed.right - kTimeWidth / 2, bottom, kSpace,
+                                      *changed.time, kInk);
+        }
+    }
+    glyphs::setColour(gc, kInk, kSpace);
+    for (const PlacedClef& changed : system.clefs)
+        glyphs::smallClef(gc, changed.x, system.staffBottoms[changed.voice], kSpace,
+                          changed.clef);
+}
+
 double ScoreLayout::xOf(const System& system, int time) const
 {
     const int measure = m_score.measureAt(time);
@@ -1244,6 +1466,9 @@ double ScoreLayout::xOf(const System& system, int time) const
     int before = m_score.measureStart(measure);
     int after = m_score.measureStart(measure + 1);
     double left = (index == 0 ? system.contentLeft : system.barlines[index - 1]) + kBarPadding;
+    for (const PlacedSignature& changed : system.signatures)
+        if (changed.measure == measure)
+            left = changed.right + kBarPadding;
     double right = system.barlines[index];
     for (const PlacedPart& placed : system.parts)
     {
@@ -1436,12 +1661,12 @@ void ScoreLayout::drawPart(wxGraphicsContext& gc, const System& system, std::siz
     const Part& part = placed.part;
     const Event& event = eventOf(part);
     const int denominator = part.value.denominator;
-    const int bottomStep = bottomLineStep(m_score.voices[part.voice].clef);
+    const int bottomStep = bottomStepAt(placed);
     const int middleStep = bottomStep + 4;
     const double x = placed.x;
 
     glyphs::setColour(gc, colour, kSpace);
-    const auto stepY = [&](int step) { return yOf(system, part.voice, step); };
+    const auto stepY = [&](int step) { return yOf(system, part.voice, step, placed.time); };
 
     if (event.isRest())
     {
@@ -1518,7 +1743,7 @@ double ScoreLayout::stemTip(const PlacedPart& placed) const
     if (placed.beamedTip)
         return *placed.beamedTip;
     const std::vector<Pitch>& pitches = eventOf(placed.part).pitches;
-    const int bottomStep = bottomLineStep(m_score.voices[placed.part.voice].clef);
+    const int bottomStep = bottomStepAt(placed);
     const int farStep = placed.stemUp ? pitches.back().step : pitches.front().step;
     const double farY = -(farStep - bottomStep) * kSpace / 2;
     const double length =
@@ -1559,7 +1784,7 @@ void ScoreLayout::drawTies(wxGraphicsContext& gc, const System& system, std::siz
     for (std::size_t i = 0; i < event.pitches.size(); ++i)
     {
         const Pitch& pitch = event.pitches[i];
-        const double y = yOf(system, part.voice, pitch.step);
+        const double y = yOf(system, part.voice, pitch.step, placed.time);
         if (part.tiedToNext || isTiedFromPrevious(events, part.event + 1, pitch))
             tie(headX[i] + inset,
                 next != system.parts.end() ? next->x - inset : system.right, y);
@@ -1577,7 +1802,7 @@ std::vector<wxPoint2DDouble> ScoreLayout::outline(const PlacedPart& placed, bool
     if (event.isRest())
         return {{placed.x, -(4 + placed.restShift) * kSpace / 2 + side * 1.5 * kSpace}};
 
-    const int bottomStep = bottomLineStep(m_score.voices[part.voice].clef);
+    const int bottomStep = bottomStepAt(placed);
     const int step = above ? event.pitches.back().step : event.pitches.front().step;
     const double headY = -(step - bottomStep) * kSpace / 2;
     const double edge = headY + side * 0.5 * kSpace;
@@ -1637,14 +1862,20 @@ void ScoreLayout::placeSlurs(System& system, const std::vector<std::vector<Slur>
             // On the side of the heads, but above if the stems differ. The pitches decide, not
             // the stems in this system, so that it does not change sides on the way.
             const std::vector<Event>& events = m_score.voices[v].events;
-            const int middle = bottomLineStep(m_score.voices[v].clef) + 4;
-            bool above = std::any_of(
-                events.begin() + static_cast<std::ptrdiff_t>(slur.first),
-                events.begin() + static_cast<std::ptrdiff_t>(slur.last) + 1,
-                [middle](const Event& event) {
-                    return !event.isRest()
-                           && event.pitches.front().step + event.pitches.back().step >= 2 * middle;
-                });
+            bool above = false;
+            int time = std::accumulate(
+                events.begin(), events.begin() + static_cast<std::ptrdiff_t>(slur.first), 0,
+                [](int ticks, const Event& event) { return ticks + event.value.ticks(); });
+            for (std::size_t i = slur.first; i <= slur.last; ++i)
+            {
+                const Event& event = events[i];
+                const int middle = bottomLineStep(m_score.voices[v].clefAt(time)) + 4;
+                above = above
+                        || (!event.isRest()
+                            && event.pitches.front().step + event.pitches.back().step
+                                   >= 2 * middle);
+                time += event.value.ticks();
+            }
             for (std::size_t event = slur.first; event <= slur.last; ++event)
                 if (m_sides[v][event] != Side::Alone)
                     above = m_sides[v][event] == Side::Upper;

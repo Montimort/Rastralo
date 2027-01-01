@@ -7,6 +7,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <map>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -945,4 +946,114 @@ TEST(ArticulationLayoutTest, RestsOfTheOtherVoice)
     // A quarter rest is three spaces high.
     const double restTop = -(4 + parts[1].restShift + 3) * ScoreLayout::kSpace / 2;
     EXPECT_GT(restTop, parts[0].articulations[1].outerY());
+}
+
+/// @brief Creates a score in which the time, the key and the clefs change often.
+/// @param bars Number of bars.
+/// @return The score, with two voices.
+static Score changingScore(int bars)
+{
+    Score score = scoreWith(0, 2);
+    constexpr TimeSignature times[] = {{3, 4}, {6, 8}, {2, 4}, {4, 4}};
+    for (int m = 1; m < bars; ++m)
+    {
+        if (m % 2 == 0)
+            score.timeChanges[m] = times[m / 2 % 4];
+        if (m % 3 == 0)
+            score.keyChanges[m] = {m * 5 % 15 - 7};
+    }
+    for (std::size_t v = 0; v < 2; ++v)
+    {
+        for (int ticks = 0; ticks < score.measureStart(bars); ticks += 24)
+            score.voices[v].events.push_back({{Pitch{v == 0 ? 34 : 22, 0}}, {8, false}});
+        for (int m = 1; m < bars; m += 2)
+        {
+            const int start = score.measureStart(m) + (v == 0 ? 0 : 24);
+            score.voices[v].clefChanges[start] = m % 4 == 1 ? Clef::Bass : Clef::Treble;
+        }
+    }
+    tidyChanges(score);
+    return score;
+}
+
+TEST(ChangesLayoutTest, EveryChangeIsWritten)
+{
+    for (const int bars : {1, 2, 7, 8, 9, 30, 61})
+    {
+        SCOPED_TRACE(testing::Message() << bars << " bars");
+        const Score score = changingScore(bars);
+        checkSameBreaks(score);
+        const PageLayout pages(score);
+        checkPages(pages);
+        std::map<int, int> signatures; // how often each one is written
+        std::size_t clefs = 0;
+        for (const ScoreLayout::System& system : pages.music().systems())
+        {
+            const int end = static_cast<int>(system.firstMeasure + system.barlines.size());
+            const auto corner = pages.toPage(0, {system.staffRight, system.top});
+            EXPECT_LT(corner.m_x, (pages.width() - PageLayout::kMargin) / pages.scale() + 1e-6);
+            clefs += system.clefs.size();
+            for (const ScoreLayout::PlacedSignature& changed : system.signatures)
+            {
+                ++signatures[changed.measure];
+                // Behind the last barline if it is for the next system
+                EXPECT_EQ(changed.left >= system.right - 1e-6, changed.measure == end);
+                EXPECT_LE(changed.right, system.staffRight + 1e-6);
+                for (const ScoreLayout::PlacedPart& placed : system.parts)
+                    EXPECT_TRUE(placed.x < changed.left || placed.x > changed.right);
+            }
+            for (const ScoreLayout::PlacedClef& clef : system.clefs)
+            {
+                EXPECT_GT(clef.x, system.contentLeft);
+                EXPECT_LT(clef.x, system.right);
+                for (const ScoreLayout::PlacedPart& placed : system.parts)
+                    if (placed.part.voice == clef.voice)
+                    {
+                        EXPECT_GT(std::abs(placed.x - clef.x), 1.5 * ScoreLayout::kSpace);
+                        EXPECT_EQ(placed.x > clef.x, placed.time >= clef.time);
+                    }
+            }
+        }
+        for (int m = 1; m < bars; ++m)
+            EXPECT_EQ(signatures[m], score.hasSignatureChange(m) ? 1 : 0) << "bar " << m;
+        EXPECT_EQ(clefs, score.voices[0].clefChanges.size() + score.voices[1].clefChanges.size());
+    }
+}
+
+TEST(ChangesLayoutTest, NotesFollowTheirClef)
+{
+    Score score = scoreWith(8);
+    score.voices[0].clefChanges = {{96, Clef::Bass}};
+    const ScoreLayout music(score, 1000, ScoreLayout::Purpose::Print);
+    const ScoreLayout::System& system = music.systems().front();
+    EXPECT_EQ(system.staffBottoms[0] - music.yOf(system, 0, 30, 95), 0); // E4 on the lowest line
+    EXPECT_EQ(system.staffBottoms[0] - music.yOf(system, 0, 18, 96), 0); // G2
+    EXPECT_TRUE(system.parts[0].stemUp);
+    EXPECT_FALSE(system.parts[4].stemUp); // above the staff now
+}
+
+TEST(ChangesLayoutTest, JoinedRestsStopThere)
+{
+    Score score = scoreWith(0, 2);
+    score.voices[0].events.assign(12, {{Pitch{}}, {1, false}});
+    score.voices[1].events.assign(12, {{}, {1, false}});
+    score.voices[0].entry.isShown = false;
+    const auto joined = [&] {
+        checkSameBreaks(score);
+        std::vector<std::size_t> result;
+        const ScoreLayout music(score, 1000, ScoreLayout::Purpose::Print);
+        for (const ScoreLayout::System& system : music.systems())
+            for (const ScoreLayout::JoinedRest& rest : system.joinedRests)
+                result.push_back(rest.bars);
+        return result;
+    };
+    using Bars = std::vector<std::size_t>;
+    EXPECT_EQ(joined(), Bars{12});
+    score.keyChanges = {{5, {2}}};
+    EXPECT_EQ(joined(), (Bars{5, 7}));
+    score.keyChanges.clear();
+    score.voices[1].clefChanges = {{4 * 192, Clef::Treble}};
+    EXPECT_EQ(joined(), (Bars{4, 8}));
+    score.voices[1].clefChanges = {{4 * 192 + 48, Clef::Treble}}; // within the fifth bar
+    EXPECT_EQ(joined(), (Bars{4, 7}));
 }

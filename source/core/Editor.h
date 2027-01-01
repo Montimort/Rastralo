@@ -422,38 +422,68 @@ public:
     /// @param joinsRests See Score::joinsRests.
     void setJoinsRests(bool joinsRests);
 
-    /// @brief Changes the clef of the active voice, and of the other one on its staff.
-    /// @param clef The new clef. The pitches stay the same.
-    void setClef(Clef clef);
+    /// @brief Where another clef, key signature or time signature applies.
+    ///
+    /// It always ends where the next one starts.
+    enum class Extent
+    {
+        Section, ///< Wherever the present one applies, which is the whole score without changes.
+        FromHere ///< From changeTime() on, or from the start of its measure for signatures.
+    };
 
-    /// @brief Changes the key signature of the whole score.
+    /// @brief Tells for which place the signatures and clefs are changed.
+    /// @return The start of the selection or of the bar of the selected sign, or else the time
+    ///         where the next input goes; in ticks from the start of the score.
+    int changeTime() const;
+
+    /// @brief Tells for which measure the signatures are changed.
+    /// @return Index of the measure at changeTime().
+    int changeMeasure() const { return m_state.score.measureAt(changeTime()); }
+
+    /// @brief Finds the key signature that the next note follows.
+    /// @return The one of the measure that the note goes into.
+    KeySignature inputKey() const;
+
+    /// @brief Changes the clef of the active voice, and of the other one on its staff.
+    ///
+    /// Later changes of the notes do not move a clef, just like a tempo mark.
+    /// @param clef   The new clef. The pitches stay the same.
+    /// @param extent Where it applies.
+    void setClef(Clef clef, Extent extent = Extent::Section);
+
+    /// @brief Changes the key signature of all voices.
     ///
     /// All notes keep their sound. Those that belong to the new key are written as such, for
-    /// example D sharp as E flat in E flat major. Input::preferFlats follows the key.
-    /// @param key The new key signature, within its limits.
-    void setKey(KeySignature key);
+    /// example D sharp as E flat in E flat major. Input::preferFlats follows the key. Notes tied
+    /// to an earlier one are written like that one.
+    /// @param key    The new key signature, within its limits.
+    /// @param extent Where it applies.
+    void setKey(KeySignature key, Extent extent = Extent::Section);
 
     /// @brief Moves the whole score to another key, including hidden voices.
     ///
     /// Notes keep their role in the key: F sharp in D major becomes B flat in G flat major.
     /// Those that would need a double sharp or flat are written in a simpler way. Between keys
-    /// that sound the same, only the spelling changes. Input::preferFlats follows the key.
-    /// @param key  The new key signature, within its limits.
+    /// that sound the same, only the spelling changes. Input::preferFlats follows the key. Later
+    /// key signatures move equally far.
+    /// @param key  The new key signature at the start, within its limits.
     /// @param isUp Whether to move the notes up instead of down, by less than an octave.
     /// @return False if a note would leave the range of a piano; then nothing changes.
     bool transposeTo(KeySignature key, bool isUp);
 
-    /// @brief Changes the time signature of the whole score.
+    /// @brief Changes the time signature of all voices.
     ///
-    /// An upbeat that is no longer shorter than a bar loses as many whole bars as it has,
-    /// so that the barline behind it stays.
-    /// @param time The new time signature. Only the barlines move, not the notes.
-    void setTimeSignature(TimeSignature time);
+    /// Later signatures and signs for jumps stay at the bar with the same number. An upbeat that
+    /// is no longer shorter than a bar loses as many whole bars as it has, so that the barline
+    /// behind it stays.
+    /// @param time   The new time signature. Only the barlines move, not the notes.
+    /// @param extent Where it applies.
+    void setTimeSignature(TimeSignature time, Extent extent = Extent::Section);
 
     /// @brief Starts the score with an incomplete bar, in all voices.
     ///
-    /// Only the barlines move, not the notes. Signs for jumps stay at the bar with the same
-    /// number, see Score::barNumber().
+    /// Only the barlines move, not the notes. Signs for jumps and changes of the signatures stay
+    /// at the bar with the same number, see Score::barNumber().
     /// @param ticks Length of the upbeat, 0 for none; ignored if not shorter than a bar.
     void setUpbeat(int ticks);
 
@@ -545,6 +575,7 @@ private:
     struct TypedLetter
     {
         int letter = 0;          ///< Position within the octave, from 0 for C to 6 for B.
+        int alter = 0;           ///< Its alteration, which follows from the key signature.
         bool hasChanged = false; ///< Whether it changed the score, which then can be undone.
     };
 
@@ -647,7 +678,11 @@ private:
     /// @return This one or the closest one that is shown, above if possible.
     int shownVoiceNear(int voice) const;
 
-    /// @brief Moves the signs for jumps to other measures.
+    /// @brief Tells where the next note goes, or the one that it changes.
+    /// @return Time in ticks from the start of the score.
+    int inputTime() const;
+
+    /// @brief Moves the signs for jumps and the changes of the signatures to other measures.
     /// @param first Index of the first measure to consider.
     /// @param delta Number of measures to move on; negative to go back, at most to the start.
     void moveMarks(int first, int delta);
