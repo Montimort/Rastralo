@@ -1724,6 +1724,17 @@ TEST(ScoreTest, UndoRestoresEveryVoice)
             editor.setClef(clef == Clef::Bass ? Clef::Treble : Clef::Bass);
         });
         step([&] { editor.setTempo(100 + round); });
+        step([&] {
+            editor.startAtMeasure(0, round + 2);
+            editor.setTimeSignature({2 + round % 2, 4}, Editor::Extent::FromHere);
+        });
+        step([&] { editor.setKey({round + 1}, Editor::Extent::FromHere); });
+        step([&] {
+            const Clef clef = editor.score().voices[0].clefAt(editor.changeTime());
+            editor.setClef(clef == Clef::Bass ? Clef::Treble : Clef::Bass,
+                           Editor::Extent::FromHere);
+        });
+        editor.setCursor(0);
     }
     step([&] { editor.removeVoice(); });
 
@@ -1735,9 +1746,12 @@ TEST(ScoreTest, UndoRestoresEveryVoice)
         for (std::size_t v = 0; v < expected.voices.size(); ++v)
         {
             EXPECT_EQ(actual.voices[v].clef, expected.voices[v].clef);
+            EXPECT_EQ(actual.voices[v].clefChanges, expected.voices[v].clefChanges);
             EXPECT_TRUE(actual.voices[v].events == expected.voices[v].events);
         }
         EXPECT_EQ(actual.tempos, expected.tempos);
+        EXPECT_EQ(actual.timeChanges, expected.timeChanges);
+        EXPECT_EQ(actual.keyChanges, expected.keyChanges);
     };
     for (int pass = 0; pass < 2; ++pass)
     {
@@ -2770,4 +2784,270 @@ TEST(ArticulationTest, NotForRests)
     tidyJoins(events);
     EXPECT_EQ(events[0].articulations.size(), 1u);
     EXPECT_TRUE(events[1].articulations.empty());
+}
+
+/// @brief Creates an editor with quarter notes, and the cursor behind the last one.
+/// @param count Number of notes.
+/// @param midi  Their key on the piano.
+/// @return The editor.
+static Editor quarters(int count, int midi = 60)
+{
+    Editor editor;
+    for (int i = 0; i < count; ++i)
+        editor.pressKey(midi);
+    return editor;
+}
+
+constexpr Editor::Extent kFromHere = Editor::Extent::FromHere; ///< For the tests of changes.
+using Times = std::map<int, TimeSignature>;                    ///< Changes by measure.
+using Keys = std::map<int, KeySignature>;                      ///< Changes by measure.
+using Clefs = std::map<int, Clef>;                             ///< Changes by time.
+
+TEST(ChangesTest, Bars)
+{
+    Score score;
+    score.time = {4, 4};
+    score.timeChanges = {{1, {3, 4}}, {3, {6, 8}}, {4, {2, 4}}};
+    for (const int upbeat : {0, 48})
+    {
+        SCOPED_TRACE(testing::Message() << "upbeat " << upbeat);
+        score.upbeat = upbeat;
+        const int first = upbeat > 0 ? upbeat : 192;
+        std::vector<int> starts;
+        starts.reserve(7);
+        for (int m = 0; m < 7; ++m)
+            starts.push_back(score.measureStart(m) - first);
+        EXPECT_EQ(starts, (std::vector<int>{-first, 0, 144, 288, 432, 528, 624}));
+        for (int m = 0; m < 7; ++m)
+        {
+            EXPECT_EQ(score.measureLength(m), score.measureStart(m + 1) - score.measureStart(m));
+            EXPECT_EQ(score.measureAt(score.measureStart(m)), m);
+            EXPECT_EQ(score.measureAt(score.measureStart(m + 1) - 1), m);
+        }
+        // Notes fill each bar, and a long one is divided at every barline.
+        score.voices[0].events.assign(40, {{Pitch{}}, {1, true}});
+        const auto measures = buildMeasures(score);
+        for (std::size_t m = 0; m + 1 < measures.size(); ++m)
+            EXPECT_EQ(measures[m].ticks[0], score.measureLength(static_cast<int>(m)));
+    }
+}
+
+TEST(ChangesTest, BeamsFollowTheTimeOfTheirBar)
+{
+    Score score;
+    score.time = {3, 4};
+    score.timeChanges = {{1, {6, 8}}};
+    score.voices[0].events.assign(12, {{Pitch{}}, {8, false}});
+    const auto measures = buildMeasures(score);
+    EXPECT_EQ(beamGroups(score, measures[0]).size(), 3u);
+    EXPECT_EQ(beamGroups(score, measures[1]).size(), 2u);
+}
+
+TEST(ChangesTest, TimeSignature)
+{
+    Editor editor = quarters(8);
+    EXPECT_EQ(editor.changeMeasure(), 2); // where the next note goes
+    editor.setTimeSignature({3, 4}, kFromHere);
+    EXPECT_EQ(editor.score().time, (TimeSignature{4, 4}));
+    EXPECT_EQ(editor.score().timeChanges, (Times{{2, {3, 4}}}));
+    EXPECT_EQ(editor.events().size(), 8u);
+
+    // Without "from here", only the part where the cursor is changes, up to the next change.
+    editor.setTimeSignature({6, 8});
+    EXPECT_EQ(editor.score().timeChanges, (Times{{2, {6, 8}}}));
+    editor.selectEvent(0, 5);
+    editor.setTimeSignature({2, 4});
+    EXPECT_EQ(editor.score().time, (TimeSignature{2, 4}));
+    EXPECT_EQ(editor.score().timeChanges, (Times{{2, {6, 8}}})); // still the bar with this number
+
+    // The same as before is no change any more.
+    editor.startAtMeasure(0, 5);
+    editor.setTimeSignature({2, 4});
+    EXPECT_TRUE(editor.score().timeChanges.empty());
+    editor.undo();
+    EXPECT_EQ(editor.score().timeChanges, (Times{{2, {6, 8}}}));
+    editor.startAtMeasure(0, 5);
+    const int revision = editor.revision();
+    editor.setTimeSignature({6, 8}, kFromHere);
+    EXPECT_EQ(editor.revision(), revision);
+
+    // The cursor goes on waiting in the bar that changes.
+    editor.setTimeSignature({3, 4}, kFromHere);
+    EXPECT_EQ(editor.startMeasure(), 5);
+    editor.pressKey(60);
+    EXPECT_EQ(editor.timeOf(0, editor.events().size() - 1), editor.score().measureStart(5));
+}
+
+TEST(ChangesTest, RestsRespectEachBar)
+{
+    Editor editor;
+    editor.startAtMeasure(0, 1);
+    editor.setTimeSignature({6, 8}, kFromHere);
+    editor.startAtMeasure(0, 2);
+    editor.setTimeSignature({2, 4}, kFromHere);
+    editor.startAtMeasure(0, 3);
+    editor.pressKey(60);
+    std::vector<int> ticks;
+    for (const Event& e : editor.events())
+        ticks.push_back(e.value.ticks());
+    EXPECT_EQ(ticks, (std::vector<int>{192, 144, 96, 48})); // one rest for each bar
+}
+
+TEST(ChangesTest, UpbeatMovesThem)
+{
+    Editor editor = quarters(12);
+    editor.selectEvent(0, 4);
+    editor.setTimeSignature({3, 4}, kFromHere);
+    editor.setKey({2}, kFromHere);
+    editor.setUpbeat(48);
+    EXPECT_EQ(editor.score().timeChanges, (Times{{2, {3, 4}}})); // still the second whole bar
+    EXPECT_EQ(editor.score().keyChanges, (Keys{{2, {2}}}));
+    editor.setUpbeat(0);
+    EXPECT_EQ(editor.score().timeChanges, (Times{{1, {3, 4}}}));
+
+    // What starts right after the upbeat starts the score without one.
+    Score score;
+    score.upbeat = 48;
+    score.timeChanges = {{1, {3, 4}}};
+    score.keyChanges = {{1, {-1}}, {4, {2}}};
+    editor.load(score);
+    editor.setUpbeat(0);
+    EXPECT_EQ(editor.score().time, (TimeSignature{3, 4}));
+    EXPECT_TRUE(editor.score().timeChanges.empty());
+    EXPECT_EQ(editor.score().key, KeySignature{-1});
+    EXPECT_EQ(editor.score().keyChanges, (Keys{{3, {2}}}));
+
+    // An upbeat that is too long for the new time becomes whole bars.
+    score.upbeat = 144;
+    score.timeChanges = {{1, {3, 4}}};
+    editor.load(score);
+    editor.setTimeSignature({2, 4});
+    EXPECT_EQ(editor.score().upbeat, 48);
+    EXPECT_EQ(editor.score().timeChanges, (Times{{2, {3, 4}}}));
+    EXPECT_EQ(editor.score().measureStart(2), 144);
+}
+
+TEST(ChangesTest, KeySignature)
+{
+    Editor editor = quarters(16, 61); // C sharp
+    editor.selectEvent(0, 8);
+    editor.setKey({2}, kFromHere);
+    editor.selectEvent(0, 5);
+    editor.setKey({-4}, kFromHere); // A flat major, for the second bar only
+    EXPECT_EQ(editor.score().keyChanges, (Keys{{1, {-4}}, {2, {2}}}));
+    const auto accidentals = [&](std::size_t bar) {
+        std::string result;
+        const std::vector<Measure> measures = buildMeasures(editor.score());
+        for (const Part& part : measures[bar].parts)
+            result += part.accidentals[0] ? "b.#"[*part.accidentals[0] + 1] : '-';
+        return result;
+    };
+    EXPECT_EQ(editor.events()[3].pitches[0].name(), "C\xe2\x99\xaf" "4");
+    EXPECT_EQ(editor.events()[4].pitches[0].name(), "D\xe2\x99\xad" "4");
+    EXPECT_EQ(editor.events()[8].pitches[0].name(), "C\xe2\x99\xaf" "4");
+    EXPECT_EQ(accidentals(0), "#---");
+    EXPECT_EQ(accidentals(1), "----");
+    EXPECT_EQ(accidentals(2), "----");
+
+    // New notes follow the key of their bar.
+    editor.selectEvent(0, 4);
+    editor.pressLetter(1); // replaces it
+    EXPECT_EQ(editor.events()[4].pitches[0].alter, -1);
+    editor.selectEvent(0, 8);
+    editor.pressLetter(5);
+    EXPECT_EQ(editor.events()[8].pitches[0].alter, 0);
+    editor.pressLetter(2);
+    editor.pressOctave(5);
+    EXPECT_EQ(editor.events()[8].pitches[0].name(), "E5");
+    EXPECT_EQ(editor.inputKey(), KeySignature{2});
+
+    // At the end of a bar, the next note belongs to the next one, but that of a chord does not.
+    editor.setCursor(4);
+    EXPECT_EQ(editor.inputKey(), KeySignature{-4});
+    editor.setInput({{4, false}, true, false});
+    EXPECT_EQ(editor.inputKey(), KeySignature{});
+}
+
+TEST(ChangesTest, TiesAcrossKeys)
+{
+    // The third to sixth of eight notes are tied, and the second bar gets another key.
+    Editor editor = quarters(12, 61);
+    editor.selectEvent(0, 2);
+    editor.extendSelection(0, 5);
+    editor.toggleTie();
+    editor.selectEvent(0, 4);
+    editor.setKey({-4}, kFromHere);
+    const auto written = [&] {
+        std::string result;
+        for (const Event& e : editor.events())
+            result += std::string(1, "b.#"[e.pitches[0].alter + 1]) + (e.ties.empty() ? "" : "~");
+        return result;
+    };
+    EXPECT_EQ(written(), "###~#~#~#bbbbbb");
+    editor.undo();
+
+    // The same where the key ends
+    editor.selectEvent(0, 8);
+    editor.setKey({2}, kFromHere);
+    editor.selectEvent(0, 7);
+    editor.extendSelection(0, 9);
+    editor.toggleTie();
+    editor.selectEvent(0, 6);
+    editor.setKey({-4}, kFromHere);
+    EXPECT_EQ(written(), "###~#~#~#bb~b~b##");
+}
+
+TEST(ChangesTest, TransposeScore)
+{
+    Editor editor;
+    for (const int midi : {60, 64, 67, 72, 62, 66, 69, 74}) // C major, then D major
+        editor.pressKey(midi);
+    editor.selectEvent(0, 4);
+    editor.setKey({2}, kFromHere);
+    EXPECT_TRUE(editor.transposeTo({6}, true)); // F sharp major
+    EXPECT_EQ(editor.score().key, KeySignature{6});
+    EXPECT_EQ(editor.score().keyChanges, (Keys{{1, {-4}}})); // A flat instead of G sharp major
+    int i = 0;
+    for (const int midi : {66, 70, 73, 78, 68, 72, 75, 80})
+        EXPECT_EQ(editor.events()[static_cast<std::size_t>(i++)].pitches[0].midi(), midi);
+    for (const Measure& measure : buildMeasures(editor.score()))
+        for (const Part& part : measure.parts)
+            EXPECT_FALSE(part.accidentals[0]); // all belong to their keys, as before
+}
+
+TEST(ChangesTest, Clefs)
+{
+    Editor editor = quarters(8);
+    editor.selectEvent(0, 2);
+    editor.setClef(Clef::Bass, kFromHere);
+    EXPECT_EQ(editor.score().voices[0].clef, Clef::Treble);
+    EXPECT_EQ(editor.score().voices[0].clefChanges, (Clefs{{96, Clef::Bass}}));
+    editor.selectEvent(0, 5);
+    editor.setClef(Clef::Treble, kFromHere);
+    const Voice& voice = editor.score().voices[0];
+    EXPECT_EQ(voice.clefChanges, (Clefs{{96, Clef::Bass}, {240, Clef::Treble}}));
+    EXPECT_EQ(voice.clefAt(95), Clef::Treble);
+    EXPECT_EQ(voice.clefAt(96), Clef::Bass);
+    EXPECT_EQ(voice.clefAt(1000), Clef::Treble);
+
+    // Another voice on the staff has the same ones, whichever is changed.
+    editor.selectEvent(0, 3);
+    editor.addSecondVoice();
+    EXPECT_EQ(editor.score().voices[1].clefChanges, editor.score().voices[0].clefChanges);
+    editor.startAtMeasure(1, 2);
+    editor.setClef(Clef::Bass, kFromHere);
+    EXPECT_EQ(editor.score().voices[0].clefChanges.size(), 3u);
+    EXPECT_EQ(editor.score().voices[1].clefChanges, editor.score().voices[0].clefChanges);
+
+    // Back to the clef before: this and the next change are not needed any more.
+    editor.selectEvent(0, 3);
+    editor.setClef(Clef::Treble);
+    EXPECT_EQ(editor.score().voices[0].clefChanges, (Clefs{{384, Clef::Bass}}));
+
+    // Without a note before, a letter is close to the middle of the staff in its clef.
+    Editor other;
+    other.startAtMeasure(0, 1);
+    other.setClef(Clef::Bass, kFromHere);
+    other.pressLetter(1);
+    EXPECT_EQ(other.currentEvent()->pitches[0].name(), "D3");
 }

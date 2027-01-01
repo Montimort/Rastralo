@@ -367,23 +367,84 @@ void writeDefaults(std::ostream& out, PaperSize paper)
         << "  </defaults>\n";
 }
 
+/// @brief Formats a key signature.
+/// @param key The key signature.
+/// @return The XML.
+std::string keyXml(KeySignature key)
+{
+    return "        <key><fifths>" + std::to_string(key.fifths) + "</fifths></key>\n";
+}
+
+/// @brief Formats a time signature.
+/// @param time The time signature.
+/// @return The XML.
+std::string timeXml(TimeSignature time)
+{
+    return "        <time><beats>" + std::to_string(time.beats) + "</beats><beat-type>"
+           + std::to_string(time.beatUnit) + "</beat-type></time>\n";
+}
+
+/// @brief Formats a clef.
+/// @param clef The clef.
+/// @return The XML.
+std::string clefXml(Clef clef)
+{
+    return std::string("        <clef><sign>")
+           + (clef == Clef::Treble ? "G</sign><line>2" : "F</sign><line>4") + "</line></clef>\n";
+}
+
 /// @brief Writes the key signature, the time signature and the clef of a voice.
 /// @param out  Receives the XML.
 /// @param score The score.
 /// @param voice The voice.
 void writeAttributes(std::ostream& out, const Score& score, const Voice& voice)
 {
-    const bool treble = voice.clef == Clef::Treble;
     out << "      <attributes>\n"
         << "        <divisions>" << kDivisions << "</divisions>\n"
-        << "        <key><fifths>" << score.key.fifths << "</fifths></key>\n"
-        << "        <time><beats>" << score.time.beats << "</beats><beat-type>"
-        << score.time.beatUnit
-        << "</beat-type></time>\n"
-        << "        <clef><sign>" << (treble ? "G" : "F") << "</sign><line>" << (treble ? 2 : 4)
-        << "</line></clef>\n"
+        << keyXml(score.key) << timeXml(score.time) << clefXml(voice.clef)
         << (voice.entry.isShown ? "" : "        <staff-details print-object=\"no\"/>\n")
         << "      </attributes>\n";
+}
+
+/// @brief Writes the signatures and clefs that change in a measure. The position in the file stays
+///        at its start.
+/// @param out     Receives the XML.
+/// @param score   The score.
+/// @param voice   The voice.
+/// @param measure Index of the measure, which is not the first one.
+void writeChanges(std::ostream& out, const Score& score, const Voice& voice, int measure)
+{
+    const int start = score.measureStart(measure);
+    std::string first;
+    if (const auto key = score.keyChanges.find(measure); key != score.keyChanges.end())
+        first += keyXml(key->second);
+    if (const auto time = score.timeChanges.find(measure); time != score.timeChanges.end())
+        first += timeXml(time->second);
+    if (const auto clef = voice.clefChanges.find(start); clef != voice.clefChanges.end())
+        first += clefXml(clef->second);
+    if (!first.empty())
+        out << "      <attributes>\n" << first << "      </attributes>\n";
+}
+
+/// @brief Writes the clefs that change within a measure. The position in the file stays at its
+///        start.
+/// @param out     Receives the XML.
+/// @param score   The score.
+/// @param voice   The voice.
+/// @param measure Index of the measure.
+void writeClefsWithin(std::ostream& out, const Score& score, const Voice& voice, int measure)
+{
+    const int start = score.measureStart(measure);
+    const int end = score.measureStart(measure + 1);
+    for (auto clef = voice.clefChanges.upper_bound(start);
+         clef != voice.clefChanges.end() && clef->first < end; ++clef)
+    {
+        const std::string duration =
+            "<duration>" + std::to_string(clef->first - start) + "</duration>";
+        out << "      <forward>" << duration << "</forward>\n"
+            << "      <attributes>\n" << clefXml(clef->second) << "      </attributes>\n"
+            << "      <backup>" << duration << "</backup>\n";
+    }
 }
 
 /// @brief Writes the list of parts with the names and volumes of the voices.
@@ -479,6 +540,9 @@ void writeStaff(std::ostream& out, const Score& score, const std::vector<Measure
         writeBarline(out, score, endings, index, true);
         if (m == 0)
             writeAttributes(out, score, score.voices[voice]);
+        else
+            writeChanges(out, score, score.voices[voice], index);
+        writeClefsWithin(out, score, score.voices[voice], index);
         if (voice == 0)
         {
             writeTempos(out, score, index);
@@ -610,6 +674,14 @@ struct FoundTempo
     bool isWritten = false;  ///< Shown in the score, rather than only meant for playing.
 };
 
+/// @brief A clef found in the file.
+struct FoundClef
+{
+    std::size_t measure = 0;  ///< Index of the measure in the file.
+    double position = 0;      ///< In ticks within the measure.
+    Clef clef = Clef::Treble; ///< The clef.
+};
+
 /// @brief A hairpin found in the file.
 struct FoundHairpin
 {
@@ -697,17 +769,20 @@ public:
         if (part == 0)
             throw std::runtime_error("The file does not contain any music.");
 
-        m_result.score.time = m_time.value_or(TimeSignature{});
-        m_result.score.key = m_key.value_or(KeySignature{});
+        m_result.score.time = foundTime(0);
+        m_result.score.key = foundKey(0);
         if (!m_openSlurs.empty())
             warnMarkings();
         placeMeasures();
+        placeChanges(m_times, m_result.score.time, m_result.score.timeChanges);
+        placeChanges(m_keys, m_result.score.key, m_result.score.keyChanges);
         attachDynamics();
         attachTexts();
         attachHairpins();
         placeMarks();
         placeTempos();
         buildVoices(part);
+        tidyChanges(m_result.score);
     }
 
 private:
@@ -888,7 +963,7 @@ private:
                 const double value = toDouble(childText(node, "divisions"), divisions);
                 if (value > 0)
                     divisions = value;
-                readAttributes(node, part);
+                readAttributes(node, part, measure, position);
             }
             else if (name == "note")
             {
@@ -1331,10 +1406,14 @@ private:
     }
 
     /// @brief Reads the staves, clefs, key and time signature.
-    /// @param node The "attributes" element.
-    /// @param part Index of the part.
-    void readAttributes(const wxXmlNode* node, int part)
+    /// @param node     The "attributes" element.
+    /// @param part     Index of the part.
+    /// @param measure  Index of the measure.
+    /// @param position In ticks within the measure.
+    void readAttributes(const wxXmlNode* node, int part, std::size_t measure, double position)
     {
+        // Signatures belong to whole bars. Some programs write those of the next one at the end.
+        const std::size_t first = position > kEpsilon ? measure + 1 : measure;
         for (const wxXmlNode* c = node->GetChildren(); c; c = c->GetNext())
         {
             const wxString& name = c->GetName();
@@ -1344,11 +1423,11 @@ private:
             }
             else if (name == "key")
             {
-                readKey(c);
+                readKey(c, part, first);
             }
             else if (name == "time")
             {
-                readTime(c);
+                readTime(c, part, first);
             }
             else if (name == "staff-details")
             {
@@ -1363,32 +1442,90 @@ private:
                 if (sign != "G" && sign != "F")
                     warn("Clefs other than treble and bass were replaced by treble.");
                 const Clef clef = sign == "F" ? Clef::Bass : Clef::Treble;
-                const auto [entry, isNew] = m_clefs.try_emplace({part, staff}, clef);
-                if (!isNew && entry->second != clef)
-                    warn("Clef changes within the piece were left out.");
+                m_clefs[{part, staff}].push_back({measure, position, clef});
             }
         }
     }
 
-    /// @brief Reads a key signature. The first valid one applies to the whole score.
+    /// @brief Finds the key signature of a measure, as far as the file was read.
+    /// @param measure Index of the measure in the file.
+    /// @return The key signature, without sharps or flats if there is none yet.
+    KeySignature foundKey(std::size_t measure) const
+    {
+        const auto next = m_keys.upper_bound(measure);
+        return next == m_keys.begin() ? KeySignature{} : std::prev(next)->second;
+    }
+
+    /// @brief Finds the time signature of a measure, as far as the file was read.
+    /// @param measure Index of the measure in the file.
+    /// @return The time signature. Before the first one, it is that one.
+    TimeSignature foundTime(std::size_t measure) const
+    {
+        if (m_times.empty())
+            return {};
+        const auto next = m_times.upper_bound(measure);
+        return next == m_times.begin() ? next->second : std::prev(next)->second;
+    }
+
+    /// @brief Adds the changes of a signature to the score.
+    ///
+    /// Our bars may be divided differently from the measures of the file, if some of these do not
+    /// have the length that the time signature says. Then, a change has to wait for the next bar.
+    /// @tparam T The signature.
+    /// @param found   The signatures, by measure of the file.
+    /// @param current The one at the start of the score.
+    /// @param changes Receives the later ones.
+    template <class T>
+    void placeChanges(const std::map<std::size_t, T>& found, T current, std::map<int, T>& changes)
+    {
+        constexpr int kTolerance = 1; // some programs write rounded durations
+        const Score& score = m_result.score;
+        for (const auto& [measure, value] : found)
+        {
+            if (measure >= m_starts.size() || value == current)
+                continue;
+            current = value;
+            const int start = static_cast<int>(std::lround(m_starts[measure]));
+            int place = score.measureAt(start + kTolerance);
+            if (start > score.measureStart(place) + kTolerance)
+            {
+                warn("Some changes of the key or time signature were moved to the next bar.");
+                ++place;
+            }
+            if (!changes.empty())
+                place = std::max(place, changes.rbegin()->first);
+            changes[place] = value;
+        }
+    }
+
+    /// @brief Reads a key signature. Those of the first part that has any apply to all parts.
     ///
     /// Accidentals follow from the pitches, so the music stays right with any key signature.
-    /// @param node The "key" element.
-    void readKey(const wxXmlNode* node)
+    /// @param node  The "key" element.
+    /// @param part  Index of the part.
+    /// @param first Index of the first measure it applies to.
+    void readKey(const wxXmlNode* node, int part, std::size_t first)
     {
         constexpr int kInvalid = KeySignature::kMax + 1;
         const KeySignature key{toInt(childText(node, "fifths"), kInvalid)};
         if (std::abs(key.fifths) > KeySignature::kMax)
+        {
             warn("An unsupported key signature was replaced by accidentals.");
-        else if (!m_key)
-            m_key = key;
-        else if (!(*m_key == key))
-            warn("Different key signatures were replaced by the first one and accidentals.");
+            return;
+        }
+        if (m_keyPart.value_or(part) == part)
+            m_keys.try_emplace(first, key);
+        m_keyPart = m_keyPart.value_or(part);
+        if (!(foundKey(first) == key))
+            warn("Different key signatures at the same time were replaced by the first one and "
+                 "accidentals.");
     }
 
-    /// @brief Reads a time signature. The first valid one applies to the whole score.
-    /// @param node The "time" element.
-    void readTime(const wxXmlNode* node)
+    /// @brief Reads a time signature. Those of the first part that has any apply to all parts.
+    /// @param node  The "time" element.
+    /// @param part  Index of the part.
+    /// @param first Index of the first measure it applies to.
+    void readTime(const wxXmlNode* node, int part, std::size_t first)
     {
         const TimeSignature time{toInt(childText(node, "beats"), 0),
                                  toInt(childText(node, "beat-type"), 0)};
@@ -1396,11 +1533,15 @@ private:
                                && (time.beatUnit == 1 || time.beatUnit == 2 || time.beatUnit == 4
                                    || time.beatUnit == 8 || time.beatUnit == 16);
         if (!supported)
+        {
             warn("An unsupported time signature was ignored.");
-        else if (!m_time)
-            m_time = time;
-        else if (!(*m_time == time))
-            warn("Changes of the time signature were left out; bars are divided differently.");
+            return;
+        }
+        if (m_timePart.value_or(part) == part)
+            m_times.try_emplace(first, time);
+        m_timePart = m_timePart.value_or(part);
+        if (!(foundTime(first) == time))
+            warn("Different time signatures at the same time were replaced by the first one.");
     }
 
     /// @brief Registers a staff of a part.
@@ -1632,7 +1773,7 @@ private:
         if (std::abs(alter) > 1)
         {
             warn("Double sharps and flats were written as simpler notes.");
-            pitch = m_key.value_or(KeySignature{}).spell(pitch.midi(), alter < 0);
+            pitch = foundKey(item.measure).spell(pitch.midi(), alter < 0);
         }
         if (std::find(item.pitches.begin(), item.pitches.end(), pitch) == item.pitches.end())
             item.pitches.push_back(pitch);
@@ -1647,10 +1788,10 @@ private:
     /// A first measure that is shorter than the others becomes the upbeat.
     void placeMeasures()
     {
-        const double capacity = m_result.score.time.ticks();
         double start = 0;
         for (std::size_t m = 0; m < m_lengths.size(); ++m)
         {
+            const double capacity = foundTime(m).ticks();
             if (m_lengths[m] < kEpsilon)
                 m_lengths[m] = capacity;
             m_starts.push_back(start);
@@ -1704,9 +1845,16 @@ private:
                     }
                 }
 
-                const auto clef = m_clefs.find({part, staff});
                 Voice voice;
-                voice.clef = clef != m_clefs.end() ? clef->second : Clef::Treble;
+                if (const auto clefs = m_clefs.find({part, staff}); clefs != m_clefs.end())
+                {
+                    for (const FoundClef& found : clefs->second)
+                    {
+                        const int time = static_cast<int>(
+                            std::lround(m_starts[found.measure] + found.position));
+                        (time > 0 ? voice.clefChanges[time] : voice.clef) = found.clef;
+                    }
+                }
                 if (kept.empty())
                     voices.push_back(voice);
                 if (kept.size() > 2)
@@ -1964,8 +2112,10 @@ private:
     }
 
     ImportResult& m_result;                      ///< Receives the score and the warnings.
-    std::optional<TimeSignature> m_time;         ///< The first valid one in the file.
-    std::optional<KeySignature> m_key;           ///< The first valid one in the file.
+    std::map<std::size_t, TimeSignature> m_times; ///< Time signatures, by measure of the file.
+    std::map<std::size_t, KeySignature> m_keys;  ///< Key signatures, by measure of the file.
+    std::optional<int> m_timePart;               ///< The part that they are from.
+    std::optional<int> m_keyPart;                ///< The part that they are from.
     std::vector<FoundTempo> m_tempos;            ///< All tempos in the file.
     std::map<wxString, std::string> m_names;     ///< Names of the parts, by id.
     std::map<wxString, int> m_volumes;           ///< Volumes of the parts in percent, by id.
@@ -1973,7 +2123,7 @@ private:
     std::vector<wxString> m_partIds;             ///< Ids of the parts, in their order.
     std::set<int> m_hiddenParts;                 ///< Parts that are not on the sheet.
     std::map<int, int> m_staves;                 ///< Number of staves, by part.
-    std::map<std::pair<int, int>, Clef> m_clefs; ///< First clef, by part and staff.
+    std::map<std::pair<int, int>, std::vector<FoundClef>> m_clefs; ///< By part and staff.
     std::map<LineKey, Line> m_lines;             ///< All voices in the file.
     std::vector<FoundDynamic> m_dynamics;        ///< All loudness markings in the file.
     std::vector<FoundHairpin> m_hairpins;        ///< All hairpins in the file.
@@ -2049,9 +2199,12 @@ std::string toXml(const Score& score, const wxString& original)
 {
     std::vector<Measure> measures = buildMeasures(score);
     // The free space at the end is only there for editing.
+    const int last = static_cast<int>(measures.size()) - 1;
     if (measures.size() > 1 && measures.back().parts.empty()
         && score.marks.count(static_cast<int>(measures.size()) - 1) == 0
-        && !score.hasTempoMark(measures.size() - 1, measures.size()))
+        && !score.hasTempoMark(measures.size() - 1, measures.size())
+        && !score.hasSignatureChange(last)
+        && !score.hasClefChange(score.measureStart(last), score.measureStart(last + 1)))
         measures.pop_back();
 
     std::ostringstream out;

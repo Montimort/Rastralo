@@ -64,6 +64,7 @@ list of installed apps in the Windows settings. Its name there contains the vers
 - A volume for each voice, for example to hear one above the others
 - Key signatures, up to seven sharps or flats; moving the whole score to another key
 - Time signatures 4/4, 3/4, 2/4 and 6/8; upbeats
+- Changes of the time signature, key signature or clef within a piece
 - Tempo marks at any note
 - Loudness, crescendo and decrescendo
 - Repeats with first and second endings, segno, coda and the jumps to them
@@ -97,7 +98,6 @@ Rastralo.
 
 These are not possible yet:
 
-- Changes of the time signature, key signature or clef within a piece
 - Time signatures other than 4/4, 3/4, 2/4 and 6/8
 - Lyrics, chord symbols, grace notes, and ornaments such as trills
 - Alto and tenor clefs, and transposing instruments

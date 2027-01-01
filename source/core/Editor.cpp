@@ -2,6 +2,9 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <functional>
+#include <iterator>
+#include <map>
 #include <numeric>
 #include <utility>
 
@@ -201,6 +204,86 @@ std::vector<Event> divideIntoTriplets(const std::vector<Event>& events, std::siz
     return result;
 }
 
+/// @brief Finds where the signature or clef at a place starts.
+/// @tparam T A signature or clef.
+/// @param changes Those after the first one, by the place they start at.
+/// @param place   The place.
+/// @return Where it starts; 0 for the first one.
+template <class T>
+int sectionStart(const std::map<int, T>& changes, int place)
+{
+    const auto next = changes.upper_bound(place);
+    return next == changes.begin() ? 0 : std::prev(next)->first;
+}
+
+/// @brief Replaces or adds a signature or clef.
+/// @tparam T A signature or clef.
+/// @param first   The one at the start of the score.
+/// @param changes The later ones, by the place they start at.
+/// @param place   Where the new one starts.
+/// @param value   The new one.
+template <class T>
+void setValueAt(T& first, std::map<int, T>& changes, int place, const T& value)
+{
+    if (place <= 0)
+        first = value;
+    else
+        changes[place] = value;
+}
+
+/// @brief Moves the changes of a signature to other measures.
+/// @tparam T The signature.
+/// @param first   The one at the start of the score. One that is moved there replaces it.
+/// @param changes The later ones, by measure.
+/// @param delta   Number of measures to move on; negative to go back.
+template <class T>
+void moveChanges(T& first, std::map<int, T>& changes, int delta)
+{
+    const std::map<int, T> old = std::move(changes);
+    changes.clear();
+    for (const auto& [measure, value] : old)
+        setValueAt(first, changes, measure + delta, value);
+}
+
+/// @brief Writes the notes of a voice in another way or moves them.
+///
+/// Notes that are tied stay the same pitch: the first one decides.
+/// @param events The events of the voice.
+/// @param change Gets a pitch and the start of its event in ticks, and returns the new pitch, or
+///               nothing for a note that is left alone, even if this separates it from a tie.
+void changePitches(std::vector<Event>& events,
+                   const std::function<std::optional<Pitch>(const Pitch&, int)>& change)
+{
+    std::vector<std::pair<Pitch, Pitch>> held; // tied to the event, before and after the change
+    int time = 0;
+    for (Event& event : events)
+    {
+        std::vector<std::pair<Pitch, Pitch>> next;
+        std::vector<Pitch> ties;
+        for (Pitch& pitch : event.pitches)
+        {
+            const bool isTied =
+                std::find(event.ties.begin(), event.ties.end(), pitch) != event.ties.end();
+            if (std::optional<Pitch> changed = change(pitch, time))
+            {
+                for (const auto& [before, after] : held)
+                    if (before == pitch)
+                        changed = after;
+                if (isTied)
+                    next.emplace_back(pitch, *changed);
+                pitch = *changed;
+            }
+            if (isTied)
+                ties.push_back(pitch);
+        }
+        std::sort(event.pitches.begin(), event.pitches.end(), isLower);
+        std::sort(ties.begin(), ties.end(), isLower);
+        event.ties = std::move(ties);
+        held = std::move(next);
+        time += event.value.ticks();
+    }
+}
+
 /// @brief Tells whether a note can be made part of a triplet.
 /// @param event The event.
 /// @return False for whole notes, and if it is in a triplet already.
@@ -303,6 +386,7 @@ void Editor::addSecondVoice()
     checkpoint();
     Voice added;
     added.clef = m_state.score.voices[m_state.voice].clef;
+    added.clefChanges = m_state.score.voices[m_state.voice].clefChanges;
     added.entry.sharesStaff = true;
     m_state.others.clear(); // the voices below are at other places now
     m_state.corner.reset();
@@ -596,32 +680,33 @@ void Editor::startAtMeasure(int voice, int measure)
 
 std::vector<Event> Editor::restsBetween(int start, int end) const
 {
-    const TimeSignature time = m_state.score.time;
-    const int capacity = time.ticks();
-    // Rests must not hide the beat: in 6/8 and the like that is three eighths.
-    const bool compound = time.beatUnit == 8 && time.beats % 3 == 0;
-    const int group = compound ? 3 * kTicksPerWhole / 8 : capacity;
-
-    // The beats of an upbeat count as if the bar were whole.
-    start += m_state.score.missingTicks();
-    end += m_state.score.missingTicks();
-
+    const Score& score = m_state.score;
     std::vector<Event> rests;
     while (start < end)
     {
+        const int measure = score.measureAt(start);
+        const TimeSignature time = score.timeAt(measure);
+        const int capacity = time.ticks();
+        // Rests must not hide the beat: in 6/8 and the like that is three eighths.
+        const bool compound = time.beatUnit == 8 && time.beats % 3 == 0;
+        const int group = compound ? 3 * kTicksPerWhole / 8 : capacity;
+        // The beats of an upbeat count as if the bar were whole.
+        const int inBar =
+            start - score.measureStart(measure) + (measure == 0 ? score.missingTicks() : 0);
+
         NoteValue value;
-        if (start % capacity == 0 && end - start >= capacity)
+        if (inBar == 0 && end - start >= capacity)
         {
             value = largestValueWithin(capacity);
         }
-        else if (start % group == 0 && end - start >= group)
+        else if (inBar % group == 0 && end - start >= group)
         {
             value = largestValueWithin(group);
         }
         else
         {
             // The longest value that starts on a multiple of itself.
-            const int position = start % group;
+            const int position = inBar % group;
             const int available = std::min(end - start, group - position);
             value = {1, false};
             while (value.denominator < 64
@@ -678,7 +763,21 @@ void Editor::moveCursor(int delta)
 
 void Editor::pressKey(int midi)
 {
-    enterPitch(m_state.score.key.spell(midi, m_input.preferFlats));
+    enterPitch(inputKey().spell(midi, m_input.preferFlats));
+}
+
+int Editor::inputTime() const
+{
+    const bool changesCurrent = m_input.chord || (m_input.change && selection());
+    if (changesCurrent && !m_state.startMeasure && m_state.cursor > 0
+        && !events()[m_state.cursor - 1].isRest())
+        return timeOf(m_state.voice, m_state.cursor - 1);
+    return cursorTime();
+}
+
+KeySignature Editor::inputKey() const
+{
+    return m_state.score.keyAt(m_state.score.measureAt(inputTime()));
 }
 
 int Editor::referenceStep() const
@@ -688,7 +787,8 @@ int Editor::referenceStep() const
             return event.pitches.back().step;
     constexpr int kTrebleMiddle = 34; // B4
     constexpr int kBassMiddle = 22;   // D3
-    return m_state.score.voices[m_state.voice].clef == Clef::Bass ? kBassMiddle : kTrebleMiddle;
+    const Clef clef = m_state.score.voices[m_state.voice].clefAt(inputTime());
+    return clef == Clef::Bass ? kBassMiddle : kTrebleMiddle;
 }
 
 void Editor::pressLetter(int letter)
@@ -697,14 +797,14 @@ void Editor::pressLetter(int letter)
         return;
     // From three steps below the reference to three above it, each letter occurs once.
     const int lowest = referenceStep() - 3;
-    Pitch pitch{lowest + (letter - lowest % 7 + 7) % 7, m_state.score.key.alterOf(letter)};
+    Pitch pitch{lowest + (letter - lowest % 7 + 7) % 7, inputKey().alterOf(letter)};
     if (pitch.midi() < kLowestKey)
         pitch.step += 7;
     else if (pitch.midi() > kHighestKey)
         pitch.step -= 7;
     const int revision = m_lastRevision;
     enterPitch(pitch);
-    m_typedLetter = TypedLetter{letter, m_lastRevision != revision};
+    m_typedLetter = TypedLetter{letter, pitch.alter, m_lastRevision != revision};
 }
 
 bool Editor::pressOctave(int octave)
@@ -712,7 +812,7 @@ bool Editor::pressOctave(int octave)
     if (!m_typedLetter)
         return false;
     const TypedLetter typed = *m_typedLetter;
-    const Pitch pitch{octave * 7 + typed.letter, m_state.score.key.alterOf(typed.letter)};
+    const Pitch pitch{octave * 7 + typed.letter, typed.alter};
     if (octave < 0 || pitch.midi() < kLowestKey || pitch.midi() > kHighestKey)
         return false;
 
@@ -727,7 +827,7 @@ bool Editor::pressOctave(int octave)
     const bool hasChanged = m_lastRevision != revision;
     if (typed.hasChanged && !hasChanged)
         notify(); // the letter is gone
-    m_typedLetter = TypedLetter{typed.letter, hasChanged};
+    m_typedLetter = TypedLetter{typed.letter, typed.alter, hasChanged};
     return true;
 }
 
@@ -800,21 +900,21 @@ void Editor::transpose(int semitones)
                     return;
 
     checkpoint();
-    const auto move = [&](std::vector<Pitch>& pitches) {
-        for (Pitch& pitch : pitches)
-        {
+    const Score& score = m_state.score;
+    for (const auto& [voice, range] : currentVoices())
+    {
+        const int start = timeOf(voice, range.first);
+        const int end = timeOf(voice, range.last + 1);
+        const auto move = [&](const Pitch& pitch, int time) -> std::optional<Pitch> {
+            if (time < start || time >= end)
+                return std::nullopt;
             if (semitones % 12 == 0)
-                pitch.step += semitones / 12 * 7; // keeps its accidental
-            else
-                pitch = m_state.score.key.spell(pitch.midi() + semitones,
-                                                m_input.preferFlats);
-        }
-        std::sort(pitches.begin(), pitches.end(), isLower);
-    };
-    changeEvents([&](Event& event) {
-        move(event.pitches);
-        move(event.ties); // stay if both notes move
-    });
+                return Pitch{pitch.step + semitones / 12 * 7, pitch.alter}; // keeps its accidental
+            return score.keyAt(score.measureAt(time))
+                .spell(pitch.midi() + semitones, m_input.preferFlats);
+        };
+        changePitches(m_state.score.voices[voice].events, move);
+    }
     notify();
 }
 
@@ -1762,38 +1862,53 @@ void Editor::setJoinsRests(bool joinsRests)
     notify();
 }
 
-void Editor::setClef(Clef clef)
+int Editor::changeTime() const
 {
-    if (clef == m_state.score.voices[m_state.voice].clef)
+    return m_state.mark ? m_state.score.measureStart(m_state.mark->measure) : selectionTime();
+}
+
+void Editor::setClef(Clef clef, Extent extent)
+{
+    const Voice& active = m_state.score.voices[m_state.voice];
+    const int here = changeTime();
+    const int start = extent == Extent::FromHere ? here : sectionStart(active.clefChanges, here);
+    if (clef == active.clefAt(start))
         return;
     checkpoint();
     const std::vector<int> staves = stavesOf(voiceEntries());
     for (std::size_t v = 0; v < staves.size(); ++v)
         if (staves[v] == staves[static_cast<std::size_t>(m_state.voice)])
-            m_state.score.voices[v].clef = clef;
+        {
+            Voice& voice = m_state.score.voices[v];
+            setValueAt(voice.clef, voice.clefChanges, start, clef);
+        }
+    tidyChanges(m_state.score);
     notify();
 }
 
-void Editor::setKey(KeySignature key)
+void Editor::setKey(KeySignature key, Extent extent)
 {
-    if (key == m_state.score.key || std::abs(key.fifths) > KeySignature::kMax)
+    Score& score = m_state.score;
+    const int here = changeMeasure();
+    const int first = extent == Extent::FromHere ? here : sectionStart(score.keyChanges, here);
+    if (key == score.keyAt(first) || std::abs(key.fifths) > KeySignature::kMax)
         return;
     checkpoint();
-    m_state.score.key = key;
-    const auto respell = [&](std::vector<Pitch>& pitches) {
-        for (Pitch& pitch : pitches)
+    const int start = score.measureStart(first);
+    const auto next = score.keyChanges.upper_bound(first);
+    const std::optional<int> end = next == score.keyChanges.end()
+                                       ? std::nullopt
+                                       : std::optional(score.measureStart(next->first));
+    setValueAt(score.key, score.keyChanges, first, key);
+    tidyChanges(score);
+    for (Voice& voice : score.voices)
+        changePitches(voice.events, [&](const Pitch& pitch, int time) {
+            if (time < start || (end && time >= *end))
+                return pitch;
             // Other notes keep the accidental that was chosen for them.
-            if (const Pitch written = key.spell(pitch.midi(), pitch.alter < 0);
-                written.alter == key.alterOf(written.step))
-                pitch = written;
-        std::sort(pitches.begin(), pitches.end(), isLower);
-    };
-    for (Voice& voice : m_state.score.voices)
-        for (Event& event : voice.events)
-        {
-            respell(event.pitches);
-            respell(event.ties);
-        }
+            const Pitch written = key.spell(pitch.midi(), pitch.alter < 0);
+            return written.alter == key.alterOf(written.step) ? written : pitch;
+        });
     if (key.fifths != 0)
         m_input.preferFlats = key.fifths < 0;
     notify();
@@ -1810,11 +1925,14 @@ bool Editor::transposeTo(KeySignature key, bool isUp)
         semitones -= 12;
     // A fifth has four steps, and seven steps are an octave. Of the distances in steps that this
     // allows, the right one is the closest to the distance in semitones.
-    int steps = (key.fifths - score.key.fifths) * 4 % 7;
-    while (12 * steps - 7 * semitones > 42)
-        steps -= 7;
-    while (12 * steps - 7 * semitones < -42)
-        steps += 7;
+    const auto stepsBetween = [semitones](KeySignature from, KeySignature to) {
+        int steps = (to.fifths - from.fifths) * 4 % 7;
+        while (12 * steps - 7 * semitones > 42)
+            steps -= 7;
+        while (12 * steps - 7 * semitones < -42)
+            steps += 7;
+        return steps;
+    };
 
     for (const Voice& voice : score.voices)
         for (const Event& event : voice.events)
@@ -1824,42 +1942,54 @@ bool Editor::transposeTo(KeySignature key, bool isUp)
                     return false;
 
     checkpoint();
+    Score before; // only its key signatures
+    before.key = score.key;
+    before.keyChanges = score.keyChanges;
+    const int distance = key.fifths - score.key.fifths;
     score.key = key;
-    const auto move = [&](std::vector<Pitch>& pitches) {
-        for (Pitch& pitch : pitches)
-        {
-            const int midi = pitch.midi() + semitones;
-            Pitch moved{pitch.step + steps, 0};
-            moved.alter = midi - moved.midi();
-            pitch = std::abs(moved.alter) <= 1 ? moved : key.spell(midi, moved.alter < 0);
-        }
-        std::sort(pitches.begin(), pitches.end(), isLower);
-    };
+    for (auto& [measure, changed] : score.keyChanges)
+    {
+        // Too many sharps are written as flats, which sound the same, and the other way round.
+        changed.fifths += distance;
+        if (changed.fifths > KeySignature::kMax)
+            changed.fifths -= 12;
+        else if (changed.fifths < -KeySignature::kMax)
+            changed.fifths += 12;
+    }
     for (Voice& voice : score.voices)
-        for (Event& event : voice.events)
-        {
-            move(event.pitches);
-            move(event.ties);
-        }
+        changePitches(voice.events, [&](const Pitch& pitch, int time) {
+            const int measure = score.measureAt(time);
+            const KeySignature to = score.keyAt(measure);
+            const int midi = pitch.midi() + semitones;
+            Pitch moved{pitch.step + stepsBetween(before.keyAt(measure), to), 0};
+            moved.alter = midi - moved.midi();
+            return std::abs(moved.alter) <= 1 ? moved : to.spell(midi, moved.alter < 0);
+        });
+    tidyChanges(score);
     if (key.fifths != 0)
         m_input.preferFlats = key.fifths < 0;
     notify();
     return true;
 }
 
-void Editor::setTimeSignature(TimeSignature time)
+void Editor::setTimeSignature(TimeSignature time, Extent extent)
 {
-    if (time == m_state.score.time)
+    Score& score = m_state.score;
+    const int here = changeMeasure();
+    const int first = extent == Extent::FromHere ? here : sectionStart(score.timeChanges, here);
+    if (time == score.timeAt(first))
         return;
     checkpoint();
-    m_state.startMeasure.reset();
-    Score& score = m_state.score;
-    score.time = time;
-    if (const int upbeat = score.upbeat; upbeat >= time.ticks())
+    if (m_state.startMeasure && *m_state.startMeasure > first)
+        m_state.startMeasure.reset(); // the voice may reach that bar now
+    setValueAt(score.time, score.timeChanges, first, time);
+    if (const int upbeat = score.upbeat; first == 0 && upbeat >= time.ticks())
     {
+        // There are more bars before the first barline.
         score.upbeat = upbeat % time.ticks();
-        moveMarks(1, score.measureAt(upbeat) - 1); // more bars before the first barline
+        moveMarks(1, upbeat / time.ticks() - (score.upbeat > 0 ? 0 : 1));
     }
+    tidyChanges(score);
     notify();
 }
 
@@ -1875,6 +2005,7 @@ void Editor::setUpbeat(int ticks)
     else if (ticks == 0)
         moveMarks(0, -1);
     score.upbeat = ticks;
+    tidyChanges(score);
     notify();
 }
 
@@ -1893,6 +2024,8 @@ void Editor::moveMarks(int first, int delta)
                       text});
     m_state.score.markTexts = std::move(texts);
     m_state.mark.reset();
+    moveChanges(m_state.score.time, m_state.score.timeChanges, delta);
+    moveChanges(m_state.score.key, m_state.score.keyChanges, delta);
 }
 
 std::optional<int> Editor::tempoMark() const
@@ -1946,6 +2079,7 @@ void Editor::load(Score score)
     m_state = State{};
     m_state.score = std::move(score);
     tidyStaves(m_state.score.voices);
+    tidyChanges(m_state.score);
     m_state.voice = shownVoiceNear(0);
     m_state.score.voices[m_state.voice].entry.isShown = true; // at least one always is
     m_state.revision = ++m_lastRevision;

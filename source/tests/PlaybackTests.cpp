@@ -401,3 +401,14 @@ TEST(PlaybackTest, Articulations)
     EXPECT_LE(notes[0].strength, 1);
     EXPECT_FLOAT_EQ(notes[1].strength, 1); // the marcato was for one note
 }
+
+TEST(PlaybackTest, RepeatsWithChangesOfTime)
+{
+    Score score;
+    score.timeChanges = {{1, {3, 4}}, {2, {2, 4}}};
+    for (const int midi : {60, 61, 62, 63, 64, 65, 66, 67, 68})
+        score.voices[0].events.push_back(note(midi));
+    score.marks = {{1, {Mark::RepeatStart, Mark::RepeatEnd}}}; // the bar of three beats
+    EXPECT_EQ(pitches(notesOf(score, 0, {})),
+              (std::vector<int>{60, 61, 62, 63, 64, 65, 66, 64, 65, 66, 67, 68}));
+}

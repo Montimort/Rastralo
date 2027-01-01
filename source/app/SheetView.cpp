@@ -315,6 +315,9 @@ SheetView::Caret SheetView::caret() const
                 for (const ScoreLayout::PlacedSign& repeat : system.repeats)
                     if (repeat.place == MarkPlace{*start, Mark::RepeatStart})
                         left = repeat.right; // the caret stands behind it
+                for (const ScoreLayout::PlacedSignature& changed : system.signatures)
+                    if (changed.measure == *start)
+                        left = std::max(left, changed.right);
                 return {s, left + 0.8 * kSpace, system.staffBottoms[voice]};
             }
         }

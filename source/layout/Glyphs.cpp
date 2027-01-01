@@ -411,7 +411,7 @@ double keySignatureWidth(KeySignature key)
 }
 
 void keySignature(wxGraphicsContext& gc, double left, double staffBottom, double sp, Clef clef,
-                  KeySignature key)
+                  KeySignature key, bool isCancelled)
 {
     // Heights above the lowest line with a treble clef, in half staff spaces: F C G D A E B, and
     // the other way round for flats
@@ -423,9 +423,17 @@ void keySignature(wxGraphicsContext& gc, double left, double staffBottom, double
     for (int i = 0; i < std::abs(key.fifths); ++i)
     {
         const int height = (isSharp ? kSharps : kFlats)[i] - lower;
-        accidental(gc, x, staffBottom - height * sp / 2, sp, isSharp ? 1 : -1);
+        accidental(gc, x, staffBottom - height * sp / 2, sp, isCancelled ? 0 : isSharp ? 1 : -1);
         x += kKeySpacing * sp;
     }
+}
+
+void smallClef(wxGraphicsContext& gc, double x, double staffBottom, double sp, Clef clef)
+{
+    // The line that the clef stands for stays at its height.
+    const double size = 0.8 * sp;
+    const int line = clef == Clef::Treble ? 1 : 3;
+    glyphs::clef(gc, x, staffBottom - line * (sp - size), size, clef);
 }
 
 void timeSignature(wxGraphicsContext& gc, double x, double staffBottom, double sp,

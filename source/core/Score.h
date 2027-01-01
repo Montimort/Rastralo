@@ -45,7 +45,7 @@ struct Pitch
     bool operator==(const Pitch& o) const { return step == o.step && alter == o.alter; }
 };
 
-/// @brief The sharps or flats that apply to a whole score, such as the two sharps of D major.
+/// @brief The sharps or flats that apply to some bars, such as the two sharps of D major.
 struct KeySignature
 {
     static constexpr int kMax = 7; ///< The largest number of sharps or flats.
@@ -406,9 +406,15 @@ struct VoiceEntry
 /// @brief An independent rhythmic line, on a staff of its own or together with another one.
 struct Voice
 {
-    Clef clef = Clef::Treble;  ///< The clef of the staff, the same for all voices on it.
+    Clef clef = Clef::Treble;  ///< The clef at the start, the same for all voices on the staff.
     std::vector<Event> events; ///< Notes and rests, one after the other.
     VoiceEntry entry{};        ///< Its name, its volume and whether it is shown.
+    std::map<int, Clef> clefChanges{}; ///< Later clefs, by the time in ticks they start at.
+
+    /// @brief Finds the clef at a time.
+    /// @param tick Time in ticks from the start of the score.
+    /// @return The clef that a note starting there is written in.
+    Clef clefAt(int tick) const;
 };
 
 /// @brief Finds the staves of the voices.
@@ -422,7 +428,7 @@ std::vector<int> stavesOf(const std::vector<VoiceEntry>& entries);
 /// @param entries The entries of all voices.
 void tidyStaves(std::vector<VoiceEntry>& entries);
 
-/// @brief The same for whole voices. Those that share a staff also get the clef of the upper one.
+/// @brief The same for whole voices. Those that share a staff also get the clefs of the upper one.
 /// @param voices All voices.
 void tidyStaves(std::vector<Voice>& voices);
 
@@ -493,8 +499,10 @@ struct Score
 {
     Heading heading;                     ///< Text above the music.
     PaperSize paper;                     ///< The paper to print on.
-    TimeSignature time;                  ///< Applies to all measures.
-    KeySignature key;                    ///< Applies to all measures and voices.
+    TimeSignature time;                  ///< The one at the start.
+    KeySignature key;                    ///< The one at the start, for all voices.
+    std::map<int, TimeSignature> timeChanges; ///< Later ones, by index of their first measure.
+    std::map<int, KeySignature> keyChanges;   ///< Later ones, by index of their first measure.
     int upbeat = 0; ///< Ticks of an incomplete first bar, less than a whole one; 0 for none.
     std::vector<Voice> voices{Voice{}};  ///< Top to bottom, 1 to #kMaxVoices.
     std::map<int, std::set<Mark>> marks; ///< Signs of the bars, by index of the measure.
@@ -512,6 +520,27 @@ struct Score
     /// @return Ticks between the start of a whole bar and that of the upbeat; 0 without one.
     int missingTicks() const { return upbeat > 0 ? time.ticks() - upbeat : 0; }
 
+    /// @brief Finds the time signature of a measure.
+    /// @param measure Index of the measure.
+    /// @return The last one that starts there or earlier.
+    TimeSignature timeAt(int measure) const;
+
+    /// @brief Finds the key signature of a measure.
+    /// @param measure Index of the measure.
+    /// @return The last one that starts there or earlier.
+    KeySignature keyAt(int measure) const;
+
+    /// @brief Tells whether another time or key signature starts at a measure.
+    /// @param measure Index of the measure.
+    /// @return True if there is one. The signatures at the start of the score do not count.
+    bool hasSignatureChange(int measure) const;
+
+    /// @brief Tells whether a clef changes in a span of time.
+    /// @param start Start in ticks from the start of the score.
+    /// @param end   End in ticks, which is not included.
+    /// @return True if there is a change in any voice.
+    bool hasClefChange(int start, int end) const;
+
     /// @brief Finds the start of a measure.
     /// @param measure Index of the measure.
     /// @return Time in ticks from the start of the score.
@@ -525,7 +554,7 @@ struct Score
     /// @brief Finds the measure at a time.
     /// @param tick Time in ticks from the start of the score.
     /// @return Index of the measure.
-    int measureAt(int tick) const { return (tick + missingTicks()) / time.ticks(); }
+    int measureAt(int tick) const;
 
     /// @brief Finds the number of a measure as musicians count.
     /// @param measure Index of the measure.
@@ -543,6 +572,10 @@ struct Score
     /// @return True if there is at least one.
     bool hasTempoMark(std::size_t firstMeasure, std::size_t endMeasure) const;
 };
+
+/// @brief Removes changes of the time signature, key signature or clef that change nothing.
+/// @param score The score.
+void tidyChanges(Score& score);
 
 /// @brief Several bars that share the bracket of an ending.
 struct Ending
@@ -643,6 +676,7 @@ struct Measure
     std::vector<Part> parts; ///< Ordered by tick, then by voice.
     std::vector<int> ticks;  ///< Ticks filled so far, for each voice of the score.
     int missing = 0;         ///< For an upbeat, the ticks that a whole bar has before it.
+    TimeSignature time{};    ///< Its time signature.
 };
 
 /// @brief Finds the notes to be joined by beams.
