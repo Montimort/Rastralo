@@ -4,7 +4,7 @@ a whole orchestra, listen to it, and print it or save it as PDF. It is free and 
 
 ![Rastralo with a score for flute, violin, harp and cello](docs/screenshot.png)
 
-**This is a beta version.** See [what is still missing](#limitations-of-the-beta).
+Rastralo is ready to use, but not complete yet. See [what is still missing](#limitations).
 
 [Installing](#installing) · [Features](#features) · [Help](#user-help) · [Building](#building) ·
 [Licence](#licence)
@@ -47,7 +47,7 @@ anything, so open those from within Rastralo.
 
 A setup with the same or a later version replaces the installed one. To remove Rastralo, use the
 list of installed apps in the Windows settings. Its name there contains the version, such as
-"Rastralo 0.1.0 beta".
+"Rastralo 0.2.0".
 
 ## Features
 
@@ -94,7 +94,7 @@ the original when you save.
 The music is so old that its copyright has expired. The arrangements are under the licence of
 Rastralo.
 
-## Limitations of the beta
+## Limitations
 
 These are not possible yet:
 
@@ -104,8 +104,7 @@ These are not possible yet:
 - Playing with other sounds than the piano
 - Entering notes with a MIDI keyboard, and export as MIDI
 
-The [list of changes](CHANGELOG.md) tells what each version brought. As this is a beta, keep copies
-of important scores.
+The [list of changes](CHANGELOG.md) tells what each version brought.
 
 ## User help
 
