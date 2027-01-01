@@ -7,8 +7,7 @@ Thank you for your interest! Rastralo is a hobby project, so an answer may take 
 [Report a bug](https://github.com/Montimort/rastralo/issues/new/choose) with the form
 there. The most useful thing is a score with which it happens, packed into a `.zip` file.
 
-For ideas, look at the [limitations of the beta](README.md#limitations-of-the-beta) first, and then
-open an issue. Reports about how Rastralo reads files from other programs are welcome, too.
+For ideas, look at the [limitations](README.md#limitations) first, and then open an issue. Reports about how Rastralo reads files from other programs are welcome, too.
 
 ## Changing the code
 
