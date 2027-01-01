@@ -683,11 +683,16 @@ void Ribbon::addExtentGroup(wxRibbonPage* page)
 {
     // A barline, and an arrow that leads on from there
     const Icon icon = drawIcon([](wxGraphicsContext& gc, const wxColour& colour) {
-        glyphs::setColour(gc, colour, 14);
-        gc.StrokeLine(7, 5, 7, 27);
-        gc.StrokeLine(11, kMiddle, 27, kMiddle);
-        gc.StrokeLine(21, 10, 27, kMiddle);
-        gc.StrokeLine(21, 22, 27, kMiddle);
+        constexpr double lineSpace = 14; // decides how thick the lines are
+        constexpr double margin = 5;     // around the whole icon
+        constexpr double gap = 4;        // between the barline and the arrow
+        constexpr double headSize = 6;   // of the arrow, in both directions
+        constexpr double tip = kIconSize - margin;
+        glyphs::setColour(gc, colour, lineSpace);
+        gc.StrokeLine(margin, margin, margin, kIconSize - margin);
+        gc.StrokeLine(margin + gap, kMiddle, tip, kMiddle);
+        for (const double side : {-headSize, headSize})
+            gc.StrokeLine(tip - headSize, kMiddle + side, tip, kMiddle);
     });
     addButton(addGroup(page, "Clef, key and time", icon), "From here on", icon,
               "Switched on: the clef, key or time that you choose next starts here, and applies up "
