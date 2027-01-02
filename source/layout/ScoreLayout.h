@@ -178,8 +178,7 @@ public:
         int measure = 0;                        ///< Index of the first measure it applies to.
         double left = 0;                        ///< Left end.
         double right = 0;                       ///< Right end.
-        std::optional<KeySignature> key{};      ///< The new key signature, if it changes.
-        std::optional<KeySignature> cancelled{}; ///< An old one to be drawn with naturals.
+        bool changesKey = false; ///< Whether the key changes; see keyChangeOf().
         std::optional<TimeSignature> time{};    ///< The new time signature, if it changes.
     };
 
@@ -416,6 +415,24 @@ private:
     /// @param measure Index of the measure.
     /// @return What to draw, with its width from 0 on; the width is 0 if nothing changes.
     PlacedSignature signatureOf(std::size_t measure) const;
+
+    /// @brief How a change of the key signature is written on a staff.
+    struct KeyChange
+    {
+        KeySignature key;         ///< What to draw: the new one, or the old one if cancelled.
+        bool isCancelled = false; ///< Whether it is drawn with naturals.
+    };
+
+    /// @brief Finds out how the key signature changes on the staff of a voice.
+    /// @param voice   Index of the voice.
+    /// @param measure Index of the measure where the key changes.
+    /// @return What to draw.
+    KeyChange keyChangeOf(std::size_t voice, int measure) const;
+
+    /// @brief Finds the space for the key signatures at the left end of a system.
+    /// @param measure Index of the first measure of the system.
+    /// @return Width of the widest one of all staves.
+    double keyWidthAt(int measure) const;
 
     /// @brief Places the clefs that change at the end of a measure, before its barline.
     ///

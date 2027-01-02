@@ -1057,3 +1057,26 @@ TEST(ChangesLayoutTest, JoinedRestsStopThere)
     score.voices[1].clefChanges = {{4 * 192 + 48, Clef::Treble}}; // within the fifth bar
     EXPECT_EQ(joined(), (Bars{4, 7}));
 }
+
+TEST(ChangesLayoutTest, StavesWithDifferentKeys)
+{
+    // The widest key signature decides where the notes start.
+    const auto leftOf = [](KeySignature key, InstrumentKind lower) {
+        Score score = scoreWith(4, 2);
+        score.key = key;
+        score.voices[1].entry.instrument = lower;
+        return PageLayout(score).music().systems()[0].contentLeft;
+    };
+    EXPECT_DOUBLE_EQ(leftOf({0}, InstrumentKind::AltoSaxophone), leftOf({3}, InstrumentKind::AsWritten));
+    EXPECT_DOUBLE_EQ(leftOf({-3}, InstrumentKind::AltoSaxophone), leftOf({-3}, InstrumentKind::AsWritten));
+
+    // A change that only cancels accidentals on one of the staves
+    for (const int bars : {1, 2, 7, 8, 9, 30, 61})
+    {
+        SCOPED_TRACE(testing::Message() << bars << " bars");
+        Score score = changingScore(bars);
+        score.voices[1].entry.instrument = InstrumentKind::TrumpetBFlat;
+        checkSameBreaks(score);
+        checkPages(PageLayout(score));
+    }
+}

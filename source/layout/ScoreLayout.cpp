@@ -429,14 +429,15 @@ ScoreLayout::PlacedSignature ScoreLayout::signatureOf(std::size_t measure) const
     if (!m_score.hasSignatureChange(result.measure))
         return result;
     result.right = kSignatureGap;
-    if (const auto key = m_score.keyChanges.find(result.measure); key != m_score.keyChanges.end())
+    if (m_score.keyChanges.count(result.measure) > 0)
     {
-        result.key = key->second;
-        // Without sharps or flats, there would be nothing to see.
-        if (key->second.fifths == 0)
-            result.cancelled = m_score.keyAt(result.measure - 1);
-        result.right +=
-            glyphs::keySignatureWidth(result.cancelled.value_or(key->second)) * kSpace;
+        result.changesKey = true;
+        // The notes of all staves start behind the widest one.
+        double widest = 0;
+        for (std::size_t v = 0; v < m_score.voices.size(); ++v)
+            widest = std::max(widest,
+                              glyphs::keySignatureWidth(keyChangeOf(v, result.measure).key));
+        result.right += widest * kSpace;
     }
     if (const auto time = m_score.timeChanges.find(result.measure);
         time != m_score.timeChanges.end())
@@ -445,6 +446,23 @@ ScoreLayout::PlacedSignature ScoreLayout::signatureOf(std::size_t measure) const
         result.right += kTimeWidth;
     }
     return result;
+}
+
+ScoreLayout::KeyChange ScoreLayout::keyChangeOf(std::size_t voice, int measure) const
+{
+    const KeySignature key = m_score.voiceKeyAt(voice, measure);
+    // Without sharps or flats, there would be nothing to see.
+    if (key.fifths == 0)
+        return {m_score.voiceKeyAt(voice, measure - 1), true};
+    return {key, false};
+}
+
+double ScoreLayout::keyWidthAt(int measure) const
+{
+    double widest = 0;
+    for (std::size_t v = 0; v < m_score.voices.size(); ++v)
+        widest = std::max(widest, glyphs::keySignatureWidth(m_score.voiceKeyAt(v, measure)));
+    return widest * kSpace;
 }
 
 void ScoreLayout::placeLastClefs(System& system, const Measure& measure, std::size_t number,
@@ -953,7 +971,7 @@ ScoreLayout::ScoreLayout(const Score& score, double width, Purpose purpose)
     {
         const int firstBar = static_cast<int>(begin);
         const double left =
-            staffLeft + kClefWidth + glyphs::keySignatureWidth(m_score.keyAt(firstBar)) * kSpace
+            staffLeft + kClefWidth + keyWidthAt(firstBar)
             + (begin == 0 || m_score.timeChanges.count(firstBar) > 0 ? kTimeWidth : 0);
 
         // Take as many measures as fit, but at least one.
@@ -1421,7 +1439,7 @@ void ScoreLayout::drawSignatures(wxGraphicsContext& gc, const System& system) co
 {
     const int first = static_cast<int>(system.firstMeasure);
     const int start = m_score.measureStart(first);
-    const KeySignature key = m_score.keyAt(first);
+    const double keyWidth = keyWidthAt(first);
     glyphs::setColour(gc, kInk, kSpace);
     for (std::size_t v = 0; v < system.staffBottoms.size(); ++v)
     {
@@ -1431,22 +1449,22 @@ void ScoreLayout::drawSignatures(wxGraphicsContext& gc, const System& system) co
         const double bottom = system.staffBottoms[v];
         glyphs::clef(gc, system.left + 2 * kSpace, bottom, kSpace, voice.clefAt(start));
         glyphs::keySignature(gc, system.left + kClefWidth, bottom, kSpace, voice.clefAt(start),
-                             key);
+                             m_score.voiceKeyAt(v, first));
         if (first == 0 || m_score.timeChanges.count(first) > 0)
             glyphs::timeSignature(gc,
-                                  system.left + kClefWidth
-                                      + glyphs::keySignatureWidth(key) * kSpace + kTimeWidth / 2
-                                      - 2,
+                                  system.left + kClefWidth + keyWidth + kTimeWidth / 2 - 2,
                                   bottom, kSpace, m_score.timeAt(first), kInk);
 
         for (const PlacedSignature& changed : system.signatures)
         {
             const Clef clef = voice.clefAt(m_score.measureStart(changed.measure));
             glyphs::setColour(gc, kInk, kSpace);
-            if (changed.key)
+            if (changed.changesKey)
+            {
+                const KeyChange change = keyChangeOf(v, changed.measure);
                 glyphs::keySignature(gc, changed.left + kSignatureGap, bottom, kSpace, clef,
-                                     changed.cancelled.value_or(*changed.key),
-                                     changed.cancelled.has_value());
+                                     change.key, change.isCancelled);
+            }
             if (changed.time)
                 glyphs::timeSignature(gc, changed.right - kTimeWidth / 2, bottom, kSpace,
                                       *changed.time, kInk);

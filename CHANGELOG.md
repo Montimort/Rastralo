@@ -2,6 +2,22 @@
 
 <!-- Every paragraph is a single line, as GitHub keeps line breaks in the text of a release. -->
 
+## v1.0.0
+
+### New
+
+- **Transposing instruments:** choose an instrument such as a trumpet in B♭, a horn in F or an alto saxophone for each voice under **Edit voices**. The notes stay as the player reads them, sound at the right pitch, and each staff has its own key signature.
+- **Concert pitch:** this button on the Score tab shows all voices as they sound. It also turns a melody for the piano into a part for a trumpet; the help describes how.
+- **MusicXML:** instruments are saved, and also read from files of other programs.
+
+### Fixed
+
+- **Transpose** could write a later key signature with too many sharps or flats, if the key changed from many flats to many sharps within the piece.
+
+### Good to know
+
+- Version 0.2.0 does not know transposing instruments. It plays their notes as they are written, so they sound too high or too low, and it loses the instruments when saving.
+
 ## v0.2.0
 
 Two voices can now share a staff, the time, key and clef can change within a piece, and notes can have staccato, accents and similar signs. This is the first version that is not a beta.

@@ -398,7 +398,8 @@ void MainFrame::playCurrent()
         return;
     std::vector<int> notes;
     for (const Pitch& pitch : event->pitches)
-        notes.push_back(pitch.midi());
+        notes.push_back(
+            m_editor.score().soundOf(static_cast<std::size_t>(m_editor.voice()), pitch));
     m_audio.synth().play(notes);
 }
 
@@ -495,7 +496,7 @@ void MainFrame::editHeading()
 
 void MainFrame::transposeScore()
 {
-    TransposeDialog dialog(this, m_editor.score().key);
+    TransposeDialog dialog(this, m_editor.shownKeyAt(0));
     if (dialog.ShowModal() == wxID_OK && !m_editor.transposeTo(dialog.key(), dialog.isUp()))
         wxMessageBox("At least one note would be too high or too low for the piano. Nothing was "
                      "changed. Try the other direction.",

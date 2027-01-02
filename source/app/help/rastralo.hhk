@@ -12,6 +12,7 @@
   <li><object type="text/sitemap"><param name="Name" value="Chord"><param name="Local" value="notes.html#chords"></object>
   <li><object type="text/sitemap"><param name="Name" value="Clef"><param name="Local" value="voices.html#clef"></object>
   <li><object type="text/sitemap"><param name="Name" value="Coda, D.S. and D.C."><param name="Local" value="markings.html#jumps"></object>
+  <li><object type="text/sitemap"><param name="Name" value="Concert pitch"><param name="Local" value="voices.html#concert-pitch"></object>
   <li><object type="text/sitemap"><param name="Name" value="Copy, cut and paste"><param name="Local" value="notes.html#several-notes-at-once"></object>
   <li><object type="text/sitemap"><param name="Name" value="Crescendo"><param name="Local" value="markings.html#loudness"></object>
   <li><object type="text/sitemap"><param name="Name" value="Demos"><param name="Local" value="files.html#demos"></object>
@@ -20,6 +21,7 @@
   <li><object type="text/sitemap"><param name="Name" value="Fermata"><param name="Local" value="markings.html#fermatas-and-text"></object>
   <li><object type="text/sitemap"><param name="Name" value="Focus"><param name="Local" value="voices.html#volumes"></object>
   <li><object type="text/sitemap"><param name="Name" value="From here on"><param name="Local" value="keys.html#changes-within-a-piece"></object>
+  <li><object type="text/sitemap"><param name="Name" value="Instruments"><param name="Local" value="voices.html#transposing-instruments"></object>
   <li><object type="text/sitemap"><param name="Name" value="Join rests"><param name="Local" value="voices.html#sheets-for-some-of-the-voices"></object>
   <li><object type="text/sitemap"><param name="Name" value="Key names, Key notes"><param name="Local" value="notes.html#entering-and-changing-notes"></object>
   <li><object type="text/sitemap"><param name="Name" value="Key signature"><param name="Local" value="keys.html#key-signatures"></object>
@@ -44,6 +46,7 @@
   <li><object type="text/sitemap"><param name="Name" value="Time signature"><param name="Local" value="keys.html#changes-within-a-piece"></object>
   <li><object type="text/sitemap"><param name="Name" value="Title and text"><param name="Local" value="pages.html#title-and-other-text"></object>
   <li><object type="text/sitemap"><param name="Name" value="Transpose"><param name="Local" value="keys.html#transposing"></object>
+  <li><object type="text/sitemap"><param name="Name" value="Transposing instruments"><param name="Local" value="voices.html#transposing-instruments"></object>
   <li><object type="text/sitemap"><param name="Name" value="Triplet"><param name="Local" value="notes.html#triplets"></object>
   <li><object type="text/sitemap"><param name="Name" value="Two voices on one staff"><param name="Local" value="voices.html#two-voices-on-one-staff"></object>
   <li><object type="text/sitemap"><param name="Name" value="Upbeat"><param name="Local" value="keys.html#upbeats"></object>

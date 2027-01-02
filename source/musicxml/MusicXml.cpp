@@ -33,6 +33,9 @@ constexpr const char* kOldOriginalField = "partitura-original"; ///< Its name in
 ///
 /// They contain the id of the part, "yes" or "no" for being shown, the volume and the name.
 constexpr const char* kSecondVoiceField = "rastralo-second-voice";
+/// @brief Name of the field for Score::isConcertPitch. The notes are always written as the players
+///        read them.
+constexpr const char* kConcertPitchField = "rastralo-concert-pitch";
 constexpr const char* kTextCredit = "text";    ///< Type of the text on the left.
 constexpr const char* kLetters = "CDEFGAB";    ///< Names of the notes, by letter of Pitch::step.
 constexpr int kDivisions = kTicksPerWhole / 4; ///< Units of a duration per quarter note: ticks.
@@ -286,10 +289,11 @@ void writePart(std::ostream& out, const Part& part, const std::vector<Event>& ev
             const Pitch& pitch = event.pitches[i];
             if (i > 0)
                 out << "        <chord/>\n";
-            out << "        <pitch><step>" << kLetters[pitch.step % 7] << "</step>";
+            out << "        <pitch><step>" << kLetters[pitch.letter()] << "</step>";
             if (pitch.alter != 0)
                 out << "<alter>" << pitch.alter << "</alter>";
-            out << "<octave>" << pitch.step / 7 << "</octave></pitch>\n";
+            // The format has no others, and a file that cannot be opened would be worse.
+            out << "<octave>" << std::clamp(pitch.octave(), 0, 9) << "</octave></pitch>\n";
         }
         out << "        <duration>" << part.value.ticks() << "</duration>\n";
         if (tieStop)
@@ -393,16 +397,36 @@ std::string clefXml(Clef clef)
            + (clef == Clef::Treble ? "G</sign><line>2" : "F</sign><line>4") + "</line></clef>\n";
 }
 
-/// @brief Writes the key signature, the time signature and the clef of a voice.
+/// @brief Formats the distance between the written and the sounding notes.
+/// @param semitones The distance; negative if it sounds lower.
+/// @return The XML.
+std::string transposeXml(int semitones)
+{
+    // An octave has 7 steps and 12 semitones.
+    const int chromatic = semitones % 12;
+    const int diatonic = static_cast<int>(std::lround(chromatic * 7 / 12.0));
+    std::string octaves;
+    if (semitones / 12 != 0)
+        octaves = "<octave-change>" + std::to_string(semitones / 12) + "</octave-change>";
+    return "        <transpose><diatonic>" + std::to_string(diatonic) + "</diatonic><chromatic>"
+           + std::to_string(chromatic) + "</chromatic>" + octaves + "</transpose>\n";
+}
+
+/// @brief Writes the key signature, the time signature and the clef of a voice, and how its
+///        instrument sounds.
 /// @param out  Receives the XML.
 /// @param score The score.
-/// @param voice The voice.
-void writeAttributes(std::ostream& out, const Score& score, const Voice& voice)
+/// @param index Index of the voice.
+void writeAttributes(std::ostream& out, const Score& score, int index)
 {
+    const Voice& voice = score.voices[static_cast<std::size_t>(index)];
+    const int semitones = infoOf(voice.entry.instrument).semitones;
     out << "      <attributes>\n"
         << "        <divisions>" << kDivisions << "</divisions>\n"
-        << keyXml(score.key) << timeXml(score.time) << clefXml(voice.clef)
+        << keyXml(score.voiceKeyAt(static_cast<std::size_t>(index), 0)) << timeXml(score.time)
+        << clefXml(voice.clef)
         << (voice.entry.isShown ? "" : "        <staff-details print-object=\"no\"/>\n")
+        << (semitones != 0 ? transposeXml(semitones) : "")
         << "      </attributes>\n";
 }
 
@@ -410,14 +434,15 @@ void writeAttributes(std::ostream& out, const Score& score, const Voice& voice)
 ///        at its start.
 /// @param out     Receives the XML.
 /// @param score   The score.
-/// @param voice   The voice.
+/// @param index   Index of the voice.
 /// @param measure Index of the measure, which is not the first one.
-void writeChanges(std::ostream& out, const Score& score, const Voice& voice, int measure)
+void writeChanges(std::ostream& out, const Score& score, int index, int measure)
 {
+    const Voice& voice = score.voices[static_cast<std::size_t>(index)];
     const int start = score.measureStart(measure);
     std::string first;
-    if (const auto key = score.keyChanges.find(measure); key != score.keyChanges.end())
-        first += keyXml(key->second);
+    if (score.keyChanges.count(measure) > 0)
+        first += keyXml(score.voiceKeyAt(static_cast<std::size_t>(index), measure));
     if (const auto time = score.timeChanges.find(measure); time != score.timeChanges.end())
         first += timeXml(time->second);
     if (const auto clef = voice.clefChanges.find(start); clef != voice.clefChanges.end())
@@ -447,7 +472,7 @@ void writeClefsWithin(std::ostream& out, const Score& score, const Voice& voice,
     }
 }
 
-/// @brief Writes the list of parts with the names and volumes of the voices.
+/// @brief Writes the list of parts with the names, instruments and volumes of the voices.
 /// @param out   Receives the XML.
 /// @param score The score.
 void writePartList(std::ostream& out, const Score& score)
@@ -463,15 +488,22 @@ void writePartList(std::ostream& out, const Score& score)
             << (name.empty() ? "no" : "yes") << "\">"
             << (name.empty() ? "Voice " + std::to_string(v + 1) : escaped(name))
             << "</part-name>";
-        if (const int volume = score.voices[v].entry.volume; volume != kFullVolume)
+        const InstrumentInfo& instrument = infoOf(score.voices[v].entry.instrument);
+        const bool isTransposing = instrument.kind != InstrumentKind::AsWritten;
+        const int volume = score.voices[v].entry.volume;
+        const std::string id = "P" + std::to_string(v + 1) + "-I1";
+        // The volume belongs to an instrument, which has to be listed first.
+        if (isTransposing || volume != kFullVolume)
         {
-            // The volume belongs to an instrument, which has to be listed first.
-            const std::string id = "P" + std::to_string(v + 1) + "-I1";
-            out << "<score-instrument id=\"" << id
-                << "\"><instrument-name>Piano</instrument-name></score-instrument>"
-                << "<midi-instrument id=\"" << id << "\"><volume>" << volume
-                << "</volume></midi-instrument>";
+            const std::string sound = instrument.sound;
+            out << "<score-instrument id=\"" << id << "\"><instrument-name>"
+                << (isTransposing ? instrument.name : "Piano") << "</instrument-name>"
+                << (sound.empty() ? "" : "<instrument-sound>" + sound + "</instrument-sound>")
+                << "</score-instrument>";
         }
+        if (volume != kFullVolume)
+            out << "<midi-instrument id=\"" << id << "\"><volume>" << volume
+                << "</volume></midi-instrument>";
         out << "</score-part>\n";
     }
     out << "  </part-list>\n";
@@ -539,9 +571,9 @@ void writeStaff(std::ostream& out, const Score& score, const std::vector<Measure
             << "\">\n";
         writeBarline(out, score, endings, index, true);
         if (m == 0)
-            writeAttributes(out, score, score.voices[voice]);
+            writeAttributes(out, score, voice);
         else
-            writeChanges(out, score, score.voices[voice], index);
+            writeChanges(out, score, voice, index);
         writeClefsWithin(out, score, score.voices[voice], index);
         if (voice == 0)
         {
@@ -739,6 +771,21 @@ struct FoundSlur
     std::size_t last = 0;  ///< The note where it ends.
 };
 
+/// @brief A key signature as a part is written.
+struct PartKey
+{
+    KeySignature key;  ///< What the player reads.
+    int semitones = 0; ///< From the written to the sounding notes.
+};
+
+/// @brief How the instrument of a part sounds.
+struct Transposition
+{
+    int current = 0;       ///< From the written to the sounding notes, at the place being read.
+    bool isChosen = false; ///< Whether the instrument has been chosen, at the first note.
+    InstrumentKind kind = InstrumentKind::AsWritten; ///< The instrument of the whole part.
+};
+
 /// @brief Converts a MusicXML document to a score.
 ///
 /// The file is read into lists first, as parts, voices and markings may come in any order.
@@ -769,6 +816,7 @@ public:
         if (part == 0)
             throw std::runtime_error("The file does not contain any music.");
 
+        chooseKeys();
         m_result.score.time = foundTime(0);
         m_result.score.key = foundKey(0);
         if (!m_openSlurs.empty())
@@ -783,6 +831,8 @@ public:
         placeTempos();
         buildVoices(part);
         tidyChanges(m_result.score);
+        if (m_isConcertPitch)
+            setConcertPitch(m_result.score, true);
     }
 
 private:
@@ -846,7 +896,9 @@ private:
              node = node->GetNext())
         {
             const wxString name = node->GetAttribute("name");
-            if (name == kJoinsRestsField || name == kOldJoinsRestsField)
+            if (name == kConcertPitchField && m_result.writtenByRastralo)
+                m_isConcertPitch = trimmed(node->GetNodeContent()) == "yes";
+            else if (name == kJoinsRestsField || name == kOldJoinsRestsField)
                 m_result.score.joinsRests = trimmed(node->GetNodeContent()) != "no";
             else if (name == kSecondVoiceField && m_result.writtenByRastralo)
             {
@@ -870,7 +922,8 @@ private:
         }
     }
 
-    /// @brief Reads the volumes of the parts, and their names as far as they are to be printed.
+    /// @brief Reads the volumes and sounds of the parts, and their names as far as they are to be
+    ///        printed.
     /// @param root The root element.
     void readPartList(const wxXmlNode* root)
     {
@@ -887,6 +940,9 @@ private:
             if (name && name->GetAttribute("print-object", otherwise) != "no")
                 m_names[node->GetAttribute("id")] = onOneLine(trimmed(name->GetNodeContent()));
             // Of several instruments, the first one counts.
+            if (const wxXmlNode* instrument = child(node, "score-instrument"))
+                m_sounds[node->GetAttribute("id")] =
+                    childText(instrument, "instrument-sound").utf8_string();
             if (const wxXmlNode* instrument = child(node, "midi-instrument"))
             {
                 const double volume = toDouble(childText(instrument, "volume"), kFullVolume);
@@ -1414,6 +1470,11 @@ private:
     {
         // Signatures belong to whole bars. Some programs write those of the next one at the end.
         const std::size_t first = position > kEpsilon ? measure + 1 : measure;
+        // The key that follows is the one of this instrument.
+        if (const wxXmlNode* transpose = child(node, "transpose"))
+            m_transpositions[part].current =
+                toInt(childText(transpose, "chromatic"), 0)
+                + 12 * std::clamp(toInt(childText(transpose, "octave-change"), 0), -5, 5);
         for (const wxXmlNode* c = node->GetChildren(); c; c = c->GetNext())
         {
             const wxString& name = c->GetName();
@@ -1498,7 +1559,7 @@ private:
         }
     }
 
-    /// @brief Reads a key signature. Those of the first part that has any apply to all parts.
+    /// @brief Reads a key signature. chooseKeys() decides which ones apply.
     ///
     /// Accidentals follow from the pitches, so the music stays right with any key signature.
     /// @param node  The "key" element.
@@ -1513,12 +1574,160 @@ private:
             warn("An unsupported key signature was replaced by accidentals.");
             return;
         }
-        if (m_keyPart.value_or(part) == part)
-            m_keys.try_emplace(first, key);
-        m_keyPart = m_keyPart.value_or(part);
-        if (!(foundKey(first) == key))
-            warn("Different key signatures at the same time were replaced by the first one and "
-                 "accidentals.");
+        const auto [found, isNew] =
+            m_partKeys[part].try_emplace(first, PartKey{key, m_transpositions[part].current});
+        if (!isNew && !(found->second.key == key))
+            warnKeys();
+    }
+
+    /// @brief Tells the user that the parts do not fit together.
+    void warnKeys()
+    {
+        warn("Different key signatures at the same time were replaced by the first one and "
+             "accidentals.");
+    }
+
+    /// @brief Finds the key signature that a part is written in, as far as the file was read.
+    /// @param part    Index of the part.
+    /// @param measure Index of the measure in the file.
+    /// @return The key signature, without sharps or flats if there is none yet.
+    KeySignature partKeyAt(int part, std::size_t measure) const
+    {
+        const auto keys = m_partKeys.find(part);
+        if (keys == m_partKeys.end())
+            return {};
+        const auto next = keys->second.upper_bound(measure);
+        return next == keys->second.begin() ? KeySignature{} : std::prev(next)->second.key;
+    }
+
+    /// @brief Chooses the key signatures of the score, as they sound.
+    ///
+    /// They are those of the first part that has any. Parts that sound as written come first:
+    /// some for horn or trumpet have no key signature, whatever the others have.
+    void chooseKeys()
+    {
+        const auto isConcert = [](const auto& entry) {
+            return std::all_of(entry.second.begin(), entry.second.end(), [](const auto& found) {
+                return found.second.semitones % 12 == 0;
+            });
+        };
+        auto chosen = std::find_if(m_partKeys.begin(), m_partKeys.end(), isConcert);
+        if (chosen == m_partKeys.end())
+            chosen = m_partKeys.begin();
+        if (chosen == m_partKeys.end())
+            return;
+        for (const auto& [measure, found] : chosen->second)
+            m_keys[measure] = soundingKeyOf(found, measure);
+        for (const auto& [part, keys] : m_partKeys)
+            for (const auto& [measure, found] : keys)
+                if (!(writtenKeyOf(foundKey(measure), found.semitones) == found.key))
+                    warnKeys();
+    }
+
+    /// @brief Finds how a key signature sounds.
+    ///
+    /// F sharp and G flat major sound the same, and some instruments read both in the same way.
+    /// The right one is that which fits to the most parts.
+    /// @param found   The key signature of a part.
+    /// @param measure Index of the measure in the file.
+    /// @return The key signature in concert pitch.
+    KeySignature soundingKeyOf(const PartKey& found, std::size_t measure) const
+    {
+        const KeySignature first =
+            InstrumentInfo{InstrumentKind::AsWritten, "", found.semitones, ""}.concertKey(
+                found.key);
+        KeySignature best = first;
+        std::ptrdiff_t most = -1;
+        for (const int fifths : {first.fifths, first.fifths + 12, first.fifths - 12})
+        {
+            const KeySignature key{fifths};
+            if (std::abs(fifths) > KeySignature::kMax
+                || !(writtenKeyOf(key, found.semitones) == found.key))
+                continue;
+            const auto fitting =
+                std::count_if(m_partKeys.begin(), m_partKeys.end(), [&](const auto& entry) {
+                    const auto other = entry.second.find(measure);
+                    return other != entry.second.end()
+                           && writtenKeyOf(key, other->second.semitones) == other->second.key;
+                });
+            if (fitting > most)
+            {
+                best = key;
+                most = fitting;
+            }
+        }
+        return best;
+    }
+
+    /// @brief Finds how a sounding key signature is written.
+    /// @param concert   The key signature in concert pitch.
+    /// @param semitones From the written to the sounding notes.
+    /// @return The written one.
+    static KeySignature writtenKeyOf(KeySignature concert, int semitones)
+    {
+        return InstrumentInfo{InstrumentKind::AsWritten, "", semitones, ""}.writtenKey(concert);
+    }
+
+    /// @brief Chooses the instrument of a part, unless that was done already.
+    /// @param part Index of the part.
+    /// @return How it sounds.
+    const Transposition& chooseInstrument(int part)
+    {
+        Transposition& found = m_transpositions[part];
+        if (!found.isChosen)
+            found.kind = instrumentFor(found.current,
+                                       m_sounds[m_partIds[static_cast<std::size_t>(part)]]);
+        found.isChosen = true;
+        return found;
+    }
+
+    /// @brief Writes a pitch for the instrument that the whole part gets.
+    ///
+    /// The first note decides which one that is. Notes are only changed if there
+    /// is none for the distance, or if the distance changes later.
+    /// @param pitch   The pitch in the file.
+    /// @param part    Index of the part.
+    /// @param measure Index of the measure.
+    /// @return The pitch to use.
+    Pitch forInstrument(const Pitch& pitch, int part, std::size_t measure)
+    {
+        const Transposition& found = chooseInstrument(part);
+        const int semitones = found.current - infoOf(found.kind).semitones;
+        if (semitones == 0)
+            return pitch;
+        warn("Some notes were written at another pitch, as an instrument is not supported or "
+             "changes within the piece. They sound the same.");
+        const KeySignature key = partKeyAt(part, measure);
+        const KeySignature concert =
+            InstrumentInfo{found.kind, "", found.current, ""}.concertKey(key);
+        return movedPitch(pitch, semitones, key, infoOf(found.kind).writtenKey(concert));
+    }
+
+    /// @brief Finds an instrument.
+    /// @param semitones From the written to the sounding notes.
+    /// @param sound     Its standard sound; may be empty or less exact than ours.
+    /// @return The one that fits best, or InstrumentKind::AsWritten if there is none.
+    static InstrumentKind instrumentFor(int semitones, const std::string& sound)
+    {
+        if (semitones == 0)
+            return InstrumentKind::AsWritten;
+        // Whether one sound is the other one or a kind of it, as "brass.trumpet.bflat".
+        const auto isKindOf = [](const std::string& special, const std::string& general) {
+            return !general.empty() && (special + ".").rfind(general + ".", 0) == 0;
+        };
+        InstrumentKind best = InstrumentKind::AsWritten;
+        for (const InstrumentInfo& info : allInstruments())
+        {
+            if (info.semitones != semitones)
+                continue;
+            const std::string own = info.sound;
+            if (isKindOf(own, sound) || isKindOf(sound, own))
+                return info.kind;
+            // Otherwise one without a name of its own, if there is any.
+            if (best == InstrumentKind::AsWritten || own.empty())
+                best = info.kind;
+        }
+        return best;
     }
 
     /// @brief Reads a time signature. Those of the first part that has any apply to all parts.
@@ -1589,7 +1798,7 @@ private:
 
         std::optional<Pitch> pitch;
         if (const wxXmlNode* pitchNode = child(node, "pitch"))
-            pitch = addPitch(item, pitchNode);
+            pitch = addPitch(item, pitchNode, part);
         else if (child(node, "unpitched"))
             warn("Percussion notes were replaced by rests.");
 
@@ -1751,9 +1960,10 @@ private:
     /// @brief Adds a pitch to a note or chord.
     /// @param item The note or chord.
     /// @param node The "pitch" element.
+    /// @param part Index of the part.
     /// @return The pitch as it was added.
     /// @throws std::runtime_error if the pitch is invalid.
-    Pitch addPitch(Item& item, const wxXmlNode* node)
+    Pitch addPitch(Item& item, const wxXmlNode* node, int part)
     {
         const wxString letter = childText(node, "step");
         const std::string letters = kLetters;
@@ -1773,8 +1983,9 @@ private:
         if (std::abs(alter) > 1)
         {
             warn("Double sharps and flats were written as simpler notes.");
-            pitch = foundKey(item.measure).spell(pitch.midi(), alter < 0);
+            pitch = partKeyAt(part, item.measure).spell(pitch.midi(), alter < 0);
         }
+        pitch = forInstrument(pitch, part, item.measure);
         if (std::find(item.pitches.begin(), item.pitches.end(), pitch) == item.pitches.end())
             item.pitches.push_back(pitch);
         std::sort(item.pitches.begin(), item.pitches.end(), [](const Pitch& a, const Pitch& b) {
@@ -1868,15 +2079,20 @@ private:
             }
             // The other staves of a part, as of a piano, need no name.
             voices[firstVoice].entry.name = m_names[id];
+            const InstrumentKind instrument = chooseInstrument(part).kind;
             const auto volume = m_volumes.find(id);
             for (std::size_t v = firstVoice; v < voices.size(); ++v)
             {
                 voices[v].entry.isShown = m_hiddenParts.count(part) == 0;
+                voices[v].entry.instrument = instrument;
                 if (volume != m_volumes.end())
                     voices[v].entry.volume = volume->second;
             }
             if (second != m_secondVoices.end())
+            {
                 voices[firstVoice + 1].entry = second->second;
+                voices[firstVoice + 1].entry.instrument = instrument;
+            }
         }
 
         if (voices.size() > kMaxVoices)
@@ -2113,9 +2329,12 @@ private:
 
     ImportResult& m_result;                      ///< Receives the score and the warnings.
     std::map<std::size_t, TimeSignature> m_times; ///< Time signatures, by measure of the file.
-    std::map<std::size_t, KeySignature> m_keys;  ///< Key signatures, by measure of the file.
+    std::map<std::size_t, KeySignature> m_keys;  ///< Sounding key signatures, by measure of the file.
+    std::map<int, std::map<std::size_t, PartKey>> m_partKeys; ///< As written, by part and measure.
+    std::map<int, Transposition> m_transpositions; ///< How the parts sound.
+    std::map<wxString, std::string> m_sounds;    ///< Standard sounds of the parts, by id.
+    bool m_isConcertPitch = false; ///< Whether to show the score in concert pitch.
     std::optional<int> m_timePart;               ///< The part that they are from.
-    std::optional<int> m_keyPart;                ///< The part that they are from.
     std::vector<FoundTempo> m_tempos;            ///< All tempos in the file.
     std::map<wxString, std::string> m_names;     ///< Names of the parts, by id.
     std::map<wxString, int> m_volumes;           ///< Volumes of the parts in percent, by id.
@@ -2193,9 +2412,13 @@ bool isWrittenByRastralo(const wxXmlNode* root)
     const wxString software = encoding ? childText(encoding, "software") : wxString();
     return software == kSoftware || software == kOldSoftware;
 }
-} // namespace
 
-std::string toXml(const Score& score, const wxString& original)
+/// @brief Writes a score as a document.
+/// @param score                 The score, which is not in concert pitch.
+/// @param isShownInConcertPitch Whether to show it in concert pitch when it is opened.
+/// @param original              See toXml().
+/// @return The document.
+std::string writtenXml(const Score& score, bool isShownInConcertPitch, const wxString& original)
 {
     std::vector<Measure> measures = buildMeasures(score);
     // The free space at the end is only there for editing.
@@ -2226,6 +2449,8 @@ std::string toXml(const Score& score, const wxString& original)
         fields += std::string("<miscellaneous-field name=\"") + name + "\">" + escaped(value)
                   + "</miscellaneous-field>";
     };
+    if (isShownInConcertPitch)
+        addField(kConcertPitchField, "yes");
     if (!score.joinsRests)
         addField(kJoinsRestsField, "no");
     for (std::size_t v = 1; v < score.voices.size(); ++v)
@@ -2245,6 +2470,18 @@ std::string toXml(const Score& score, const wxString& original)
             writeStaff(out, score, measures, static_cast<int>(v));
     out << "</score-partwise>\n";
     return out.str();
+}
+} // namespace
+
+std::string toXml(const Score& score, const wxString& original)
+{
+    if (score.isConcertPitch)
+    {
+        Score written = score;
+        setConcertPitch(written, false);
+        return writtenXml(written, true, original);
+    }
+    return writtenXml(score, false, original);
 }
 
 bool save(const Score& score, const wxString& path, const wxString& original)

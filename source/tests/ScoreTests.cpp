@@ -3152,3 +3152,314 @@ TEST(InstrumentTest, EachStaffHasItsKey)
     EXPECT_EQ(accidentals(1), (Accidentals{std::nullopt, std::nullopt}));
     EXPECT_EQ(sheetOf(score).voiceKeyAt(0, 1), KeySignature{3});
 }
+
+/// @brief Creates an editor for a piano and a trumpet, in B flat major.
+/// @return The editor with the trumpet, voice 1, active and without notes.
+static Editor withTrumpet()
+{
+    Editor editor;
+    editor.setKey({-2});
+    editor.addVoice();
+    std::vector<VoiceEntry> entries = editor.voiceEntries();
+    entries[1].instrument = InstrumentKind::TrumpetBFlat;
+    editor.setVoiceEntries(entries);
+    editor.setClef(Clef::Treble);
+    Editor::Input input = editor.input();
+    input.preferFlats = false;
+    editor.setInput(input);
+    return editor;
+}
+
+/// @brief Collects the notes of a voice without chords.
+/// @param editor The editor.
+/// @param voice  Index of the voice.
+/// @return The names as written, separated by spaces, with "-" for rests.
+static std::string namesOf(const Editor& editor, std::size_t voice)
+{
+    std::string names;
+    for (const Event& event : editor.score().voices[voice].events)
+        names += (names.empty() ? "" : " ")
+                 + (event.isRest() ? std::string("-") : event.pitches[0].name());
+    return names;
+}
+
+/// @brief Collects what is heard of a voice without chords.
+/// @param editor The editor.
+/// @param voice  Index of the voice.
+/// @return MIDI numbers.
+static std::vector<int> soundsOf(const Editor& editor, std::size_t voice)
+{
+    std::vector<int> sounds;
+    for (const Event& event : editor.score().voices[voice].events)
+        for (const Pitch& pitch : event.pitches)
+            sounds.push_back(editor.score().soundOf(voice, pitch));
+    return sounds;
+}
+
+TEST(InstrumentTest, EntersWhatIsShown)
+{
+    Editor editor = withTrumpet();
+    EXPECT_EQ(editor.inputKey(), KeySignature{0});
+    editor.pressKey(72);
+    editor.pressLetter(4); // G
+    editor.pressLetter(0);
+    EXPECT_TRUE(editor.pressOctave(4));
+    EXPECT_EQ(namesOf(editor, 1), "C5 G4 C4");
+    EXPECT_EQ(soundsOf(editor, 1), (std::vector<int>{70, 65, 58}));
+
+    editor = withTrumpet();
+    editor.setConcertPitch(true);
+    EXPECT_EQ(editor.inputKey(), KeySignature{-2});
+    editor.pressKey(70);
+    editor.pressLetter(3); // F
+    editor.pressLetter(6); // B flat
+    EXPECT_TRUE(editor.pressOctave(3));
+    EXPECT_EQ(soundsOf(editor, 1), (std::vector<int>{70, 65, 58}));
+    editor.setConcertPitch(false);
+    EXPECT_EQ(namesOf(editor, 1), "C5 G4 C4");
+    EXPECT_EQ(soundsOf(editor, 1), (std::vector<int>{70, 65, 58}));
+
+    // The other voice sounds as it is written.
+    editor.setPosition(0, 0);
+    editor.pressKey(70);
+    EXPECT_EQ(soundsOf(editor, 0), std::vector<int>{70});
+}
+
+TEST(InstrumentTest, RespectsTheRangeOfThePiano)
+{
+    Editor editor = withTrumpet();
+    editor.pressKey(22); // would sound below the lowest key
+    EXPECT_TRUE(editor.events().empty());
+    editor.pressKey(23);
+    EXPECT_EQ(soundsOf(editor, 1), std::vector<int>{21});
+    editor.transpose(-1);
+    EXPECT_EQ(soundsOf(editor, 1), std::vector<int>{21});
+    EXPECT_FALSE(editor.pressOctave(0));
+    EXPECT_FALSE(editor.transposeTo({-5}, false));
+}
+
+TEST(InstrumentTest, KeysOfTheSelectedVoice)
+{
+    Editor editor = withTrumpet();
+    EXPECT_EQ(editor.shownKeyAt(0), KeySignature{0});
+    editor.setKey({1}); // G major for the trumpet
+    EXPECT_EQ(editor.score().key, KeySignature{-1});
+    EXPECT_EQ(editor.shownKeyAt(0), KeySignature{1});
+    editor.setPosition(0, 0);
+    EXPECT_EQ(editor.shownKeyAt(0), KeySignature{-1});
+
+    editor.setConcertPitch(true);
+    editor.setPosition(1, 0);
+    EXPECT_EQ(editor.shownKeyAt(0), KeySignature{-1});
+    editor.setKey({-2});
+    EXPECT_EQ(editor.score().key, KeySignature{-2});
+
+    // Choosing what is there already does not write F sharp major as G flat major.
+    editor.setKey({6});
+    editor.setConcertPitch(false);
+    EXPECT_EQ(editor.shownKeyAt(0), KeySignature{-4});
+    editor.setKey({-4});
+    EXPECT_TRUE(editor.transposeTo({-4}, true));
+    EXPECT_EQ(editor.score().key, KeySignature{6});
+}
+
+TEST(InstrumentTest, TransposesTheScore)
+{
+    Editor editor = withTrumpet();
+    for (const int midi : {72, 76, 79})
+        editor.pressKey(midi);
+    editor.setPosition(0, 0);
+    for (const int midi : {70, 74, 77})
+        editor.pressKey(midi);
+    editor.setPosition(1, 0);
+    EXPECT_TRUE(editor.transposeTo({2}, true)); // from C to D major as the trumpet reads
+    EXPECT_EQ(editor.score().key, KeySignature{0});
+    EXPECT_EQ(namesOf(editor, 1), "D5 F\xe2\x99\xaf" "5 A5");
+    EXPECT_EQ(namesOf(editor, 0), "C5 E5 G5");
+    EXPECT_EQ(soundsOf(editor, 0), soundsOf(editor, 1));
+}
+
+/// @brief Chooses the instrument of a voice, as the dialog does.
+/// @param editor     The editor.
+/// @param voice      Index of the voice.
+/// @param instrument The instrument.
+static void chooseInstrument(Editor& editor, std::size_t voice, InstrumentKind instrument)
+{
+    std::vector<Editor::VoicePlan> plan;
+    for (const VoiceEntry& entry : editor.voiceEntries())
+        plan.push_back({static_cast<int>(plan.size()), entry});
+    plan[voice].entry.instrument = instrument;
+    editor.setVoices(plan);
+}
+
+TEST(InstrumentTest, ChoosingItKeepsTheWrittenNotes)
+{
+    Editor editor = withTrumpet();
+    for (const int midi : {72, 74, 76, 77, 79, 78})
+        editor.pressKey(midi);
+    const std::vector<Event> events = editor.events();
+    const std::vector<int> sounds = soundsOf(editor, 1);
+    for (const InstrumentInfo& info : allInstruments())
+    {
+        SCOPED_TRACE(info.name);
+        chooseInstrument(editor, 1, info.kind);
+        EXPECT_EQ(editor.score().voices[1].entry.instrument, info.kind);
+        EXPECT_EQ(editor.events(), events);
+        EXPECT_EQ(soundsOf(editor, 1)[0], 72 + info.semitones);
+        EXPECT_EQ(editor.score().key, KeySignature{-2}); // the piano stays in its key
+        EXPECT_EQ(editor.shownKeyAt(0), info.writtenKey({-2}));
+    }
+
+    // A voice that joins the staff of another instrument keeps its written notes, too.
+    std::vector<VoiceEntry> entries = editor.voiceEntries();
+    entries[0].instrument = InstrumentKind::AltoSaxophone;
+    entries[1].sharesStaff = true;
+    editor.setVoices({{0, entries[0]}, {1, entries[1]}});
+    EXPECT_EQ(editor.score().voices[1].entry.instrument, InstrumentKind::AltoSaxophone);
+    EXPECT_EQ(editor.events(), events);
+
+    // A second voice belongs to the same player.
+    editor = withTrumpet();
+    editor.addSecondVoice();
+    EXPECT_EQ(editor.score().voices[2].entry.instrument, InstrumentKind::TrumpetBFlat);
+}
+
+TEST(InstrumentTest, TheOnlyVoiceKeepsItsKey)
+{
+    Editor editor;
+    for (const int midi : {72, 74, 76, 77, 79})
+        editor.pressKey(midi);
+    editor.setKey({1}, kFromHere);
+    const std::vector<Event> events = editor.events();
+    const Score before = editor.score();
+    chooseInstrument(editor, 0, InstrumentKind::TrumpetBFlat);
+    EXPECT_EQ(editor.events(), events);
+    EXPECT_EQ(soundsOf(editor, 0), (std::vector<int>{70, 72, 74, 75, 77}));
+    EXPECT_EQ(editor.score().key, KeySignature{-2});
+    EXPECT_EQ(editor.score().keyChanges, (Keys{{1, {-1}}}));
+    EXPECT_EQ(editor.shownKeyAt(0), KeySignature{0});
+    EXPECT_EQ(editor.shownKeyAt(1), KeySignature{1});
+
+    chooseInstrument(editor, 0, InstrumentKind::AltoSaxophone); // from one to another
+    EXPECT_EQ(editor.shownKeyAt(0), KeySignature{0});
+    EXPECT_EQ(editor.score().key, KeySignature{-3});
+    chooseInstrument(editor, 0, InstrumentKind::AsWritten);
+    EXPECT_EQ(editor.score().key, before.key);
+    EXPECT_EQ(editor.score().keyChanges, before.keyChanges);
+
+    editor.undo();
+    editor.undo();
+    EXPECT_EQ(editor.score().key, KeySignature{-2});
+    editor.undo();
+    EXPECT_EQ(editor.score().key, before.key);
+    EXPECT_EQ(editor.events(), events);
+}
+
+TEST(InstrumentTest, FromPianoToTrumpet)
+{
+    Editor editor;
+    for (const int midi : {60, 62, 64, 65})
+        editor.pressKey(midi);
+    editor.setConcertPitch(true);
+    chooseInstrument(editor, 0, InstrumentKind::TrumpetBFlat);
+    EXPECT_EQ(namesOf(editor, 0), "C4 D4 E4 F4");
+    EXPECT_EQ(editor.score().key, KeySignature{0});
+    editor.setConcertPitch(false);
+    EXPECT_EQ(namesOf(editor, 0), "D4 E4 F\xe2\x99\xaf" "4 G4");
+    EXPECT_EQ(editor.shownKeyAt(0), KeySignature{2});
+    EXPECT_EQ(soundsOf(editor, 0), (std::vector<int>{60, 62, 64, 65}));
+}
+
+TEST(InstrumentTest, VeryLowNotes)
+{
+    // Below the piano, and below the octaves with positive numbers
+    for (int midi = -30; midi < 21; ++midi)
+        for (const bool flats : {false, true})
+        {
+            EXPECT_EQ(Pitch::fromMidi(midi, flats).midi(), midi);
+            EXPECT_EQ(KeySignature{flats ? -4 : 5}.spell(midi, flats).midi(), midi);
+        }
+    EXPECT_EQ(Pitch::fromMidi(11, false).name(), "B-1");
+
+    Editor editor;
+    editor.pressKey(21);
+    chooseInstrument(editor, 0, InstrumentKind::BaritoneSaxophone);
+    EXPECT_EQ(soundsOf(editor, 0), std::vector<int>{0});
+    editor.setConcertPitch(true);
+    EXPECT_EQ(soundsOf(editor, 0), std::vector<int>{0});
+    editor.setConcertPitch(false);
+    EXPECT_EQ(namesOf(editor, 0), "A0");
+
+    // A piccolo sounds high enough, but nobody could write this note.
+    editor = Editor();
+    chooseInstrument(editor, 0, InstrumentKind::Piccolo);
+    editor.setConcertPitch(true);
+    editor.pressKey(21);
+    EXPECT_TRUE(editor.events().empty());
+    editor.pressKey(24);
+    EXPECT_EQ(soundsOf(editor, 0), std::vector<int>{24});
+}
+
+TEST(InstrumentTest, ConcertPitch)
+{
+    Editor editor = withTrumpet();
+    for (const int midi : {72, 76, 79, 78})
+        editor.pressKey(midi);
+    const std::string names = namesOf(editor, 1);
+    const std::vector<int> sounds = soundsOf(editor, 1);
+    editor.setConcertPitch(true);
+    EXPECT_EQ(namesOf(editor, 1), "B\xe2\x99\xad" "4 D5 F5 E5");
+    EXPECT_EQ(soundsOf(editor, 1), sounds);
+    EXPECT_EQ(editor.shownKeyAt(0), KeySignature{-2});
+    editor.pressKey(70); // what sounds
+    EXPECT_EQ(soundsOf(editor, 1).back(), 70);
+    editor.undo();
+
+    // The instrument only matters later.
+    std::vector<VoiceEntry> entries = editor.voiceEntries();
+    entries[1].instrument = InstrumentKind::HornF;
+    editor.setVoiceEntries(entries);
+    EXPECT_EQ(soundsOf(editor, 1), sounds);
+    editor.undo();
+
+    editor.setConcertPitch(false);
+    EXPECT_EQ(namesOf(editor, 1), names);
+    editor.undo();
+    EXPECT_TRUE(editor.score().isConcertPitch);
+    editor.undo();
+    EXPECT_FALSE(editor.score().isConcertPitch);
+    EXPECT_EQ(namesOf(editor, 1), names);
+}
+
+TEST(InstrumentTest, PastingKeepsTheSound)
+{
+    Editor editor = withTrumpet();
+    for (const int midi : {72, 76, 79})
+        editor.pressKey(midi);
+    const std::vector<int> sounds = soundsOf(editor, 1);
+    editor.selectTimes(1, 1, 0, 1000);
+    editor.copy();
+    editor.setPosition(0, 0);
+    editor.paste();
+    EXPECT_EQ(soundsOf(editor, 0), sounds);
+    EXPECT_EQ(namesOf(editor, 0), "B\xe2\x99\xad" "4 D5 F5");
+
+    // What was copied before switching still sounds the same.
+    editor.setConcertPitch(true);
+    editor.setPosition(1, 3);
+    editor.paste();
+    EXPECT_EQ(soundsOf(editor, 1), (std::vector<int>{70, 74, 77, 70, 74, 77}));
+}
+
+TEST(InstrumentTest, TiesSurviveRewriting)
+{
+    Editor editor = withTrumpet();
+    Score score = editor.score();
+    score.voices[1].events = {{{{35, 0}}, {1}}, {{{35, 0}}, {1}}};
+    score.voices[1].events[0].ties = {{35, 0}};
+    score.keyChanges = {{1, {4}}};
+    setConcertPitch(score, true);
+    const std::vector<Event>& events = score.voices[1].events;
+    EXPECT_EQ(events[0].ties, events[0].pitches);
+    EXPECT_EQ(events[1].pitches, events[0].pitches); // although E major would write A sharp
+}

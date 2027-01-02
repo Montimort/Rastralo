@@ -1,9 +1,11 @@
 #include "core/Score.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <iterator>
 #include <map>
 #include <string>
+#include <utility>
 
 namespace
 {
@@ -81,16 +83,16 @@ const char* markText(Mark mark)
 
 int Pitch::midi() const
 {
-    return (step / 7 + 1) * 12 + kLetterSemitones[step % 7] + alter;
+    return (octave() + 1) * 12 + kLetterSemitones[letter()] + alter;
 }
 
 Pitch Pitch::fromMidi(int midi, bool preferFlats)
 {
-    const int octave = midi / 12 - 1;
-    const int semitone = midi % 12;
-    for (int letter = 0; letter < 7; ++letter)
-        if (kLetterSemitones[letter] == semitone)
-            return {octave * 7 + letter, 0};
+    const int semitone = (midi % 12 + 12) % 12;
+    const int base = (midi - semitone) / 12 - 1; // the octave
+    for (int i = 0; i < 7; ++i)
+        if (kLetterSemitones[i] == semitone)
+            return {base * 7 + i, 0};
 
     // A black key: spell it from the white key on either side.
     Pitch pitch = fromMidi(preferFlats ? midi + 1 : midi - 1, preferFlats);
@@ -102,7 +104,7 @@ int KeySignature::alterOf(int step) const
 {
     // Where the letters C to B come in F C G D A E B, the order in which sharps are added.
     constexpr int kOrder[] = {1, 3, 5, 0, 2, 4, 6};
-    const int order = kOrder[step % 7];
+    const int order = kOrder[Pitch{step, 0}.letter()];
     if (fifths > order)
         return 1;
     return -fifths > 6 - order ? -1 : 0; // flats come the other way round
@@ -133,12 +135,27 @@ KeySignature KeySignature::movedBy(int distance) const
     return {moved};
 }
 
+Pitch movedPitch(const Pitch& pitch, int semitones, KeySignature from, KeySignature to)
+{
+    // A fifth has four steps, and seven steps are an octave. Of the distances in steps that this
+    // allows, the right one is the closest to the distance in semitones.
+    int steps = (to.fifths - from.fifths) * 4 % 7;
+    while (12 * steps - 7 * semitones > 42)
+        steps -= 7;
+    while (12 * steps - 7 * semitones < -42)
+        steps += 7;
+    const int midi = pitch.midi() + semitones;
+    Pitch moved{pitch.step + steps, 0};
+    moved.alter = midi - moved.midi();
+    return std::abs(moved.alter) <= 1 ? moved : to.spell(midi, moved.alter < 0);
+}
+
 std::string Pitch::name() const
 {
-    std::string text(1, "CDEFGAB"[step % 7]);
+    std::string text(1, "CDEFGAB"[letter()]);
     if (alter != 0)
         text += alter > 0 ? "\xe2\x99\xaf" : "\xe2\x99\xad"; // sharp or flat sign
-    return text + std::to_string(step / 7);
+    return text + std::to_string(octave());
 }
 
 int NoteValue::ticks() const
@@ -237,6 +254,7 @@ const std::vector<InstrumentInfo>& allInstruments()
         {Kind::Piccolo, "Piccolo", 12, "wind.flutes.flute.piccolo"},
         {Kind::Guitar, "Guitar", -12, "pluck.guitar"},
         {Kind::DoubleBass, "Double bass", -12, "strings.contrabass"},
+        {Kind::OtherOctaveAbove, "Other, sounds an octave higher", 12, ""},
         {Kind::OtherD, "Other in D, sounds higher", 2, ""},
         {Kind::OtherEFlatAbove, "Other in E♭, sounds higher", 3, ""},
         {Kind::OtherBFlat, "Other in B♭", -2, ""},
@@ -244,6 +262,7 @@ const std::vector<InstrumentInfo>& allInstruments()
         {Kind::OtherG, "Other in G", -5, ""},
         {Kind::OtherF, "Other in F", -7, ""},
         {Kind::OtherEFlat, "Other in E♭", -9, ""},
+        {Kind::OtherOctaveBelow, "Other, sounds an octave lower", -12, ""},
         {Kind::OtherBFlatBelow, "Other in B♭, an octave lower", -14, ""}};
     return instruments;
 }
@@ -270,6 +289,67 @@ KeySignature InstrumentInfo::concertKey(KeySignature written) const
     return InstrumentInfo{kind, name, -semitones, sound}.writtenKey(written);
 }
 
+void changePitches(std::vector<Event>& events,
+                   const std::function<std::optional<Pitch>(const Pitch&, int)>& change)
+{
+    std::vector<std::pair<Pitch, Pitch>> held; // tied to the event, before and after the change
+    int time = 0;
+    for (Event& event : events)
+    {
+        std::vector<std::pair<Pitch, Pitch>> next;
+        std::vector<Pitch> ties;
+        for (Pitch& pitch : event.pitches)
+        {
+            const bool isTied =
+                std::find(event.ties.begin(), event.ties.end(), pitch) != event.ties.end();
+            if (std::optional<Pitch> changed = change(pitch, time))
+            {
+                for (const auto& [before, after] : held)
+                    if (before == pitch)
+                        changed = after;
+                if (isTied)
+                    next.emplace_back(pitch, *changed);
+                pitch = *changed;
+            }
+            if (isTied)
+                ties.push_back(pitch);
+        }
+        std::sort(event.pitches.begin(), event.pitches.end());
+        std::sort(ties.begin(), ties.end());
+        event.ties = std::move(ties);
+        held = std::move(next);
+        time += event.value.ticks();
+    }
+}
+
+Pitch writtenFor(const Pitch& pitch, const InstrumentInfo& from, const InstrumentInfo& to,
+                 KeySignature concert)
+{
+    if (from.semitones == to.semitones)
+        return pitch;
+    return movedPitch(pitch, from.semitones - to.semitones, from.writtenKey(concert),
+                      to.writtenKey(concert));
+}
+
+void rewriteNotes(const Score& score, std::vector<Event>& events, const InstrumentInfo& from,
+                  const InstrumentInfo& to)
+{
+    if (from.semitones != to.semitones)
+        changePitches(events, [&](const Pitch& pitch, int time) {
+            return writtenFor(pitch, from, to, score.keyAt(score.measureAt(time)));
+        });
+}
+
+void setConcertPitch(Score& score, bool isSet)
+{
+    std::vector<const InstrumentInfo*> before;
+    for (std::size_t v = 0; v < score.voices.size(); ++v)
+        before.push_back(&score.transpositionOf(v));
+    score.isConcertPitch = isSet;
+    for (std::size_t v = 0; v < score.voices.size(); ++v)
+        rewriteNotes(score, score.voices[v].events, *before[v], score.transpositionOf(v));
+}
+
 Clef Voice::clefAt(int tick) const
 {
     return valueAt(clef, clefChanges, tick);
@@ -287,9 +367,12 @@ KeySignature Score::keyAt(int measure) const
 
 KeySignature Score::voiceKeyAt(std::size_t voice, int measure) const
 {
-    const KeySignature concert = keyAt(measure);
-    return isConcertPitch ? concert
-                          : infoOf(voices[voice].entry.instrument).writtenKey(concert);
+    return transpositionOf(voice).writtenKey(keyAt(measure));
+}
+
+const InstrumentInfo& Score::transpositionOf(std::size_t voice) const
+{
+    return infoOf(isConcertPitch ? InstrumentKind::AsWritten : voices[voice].entry.instrument);
 }
 
 bool Score::hasSignatureChange(int measure) const

@@ -1113,6 +1113,8 @@ void Ribbon::addKeyGroup(wxRibbonPage* page)
     auto* panel = new wxRibbonPanel(page, wxID_ANY, "Key signature", icon.normal);
     m_key = new wxChoice(panel, wxID_ANY, wxDefaultPosition, wxDefaultSize, keyNames());
     m_key->SetToolTip("The sharps or flats at the start of every line, for all voices.\n"
+                      "Choose the key that the selected voice reads; those of other instruments "
+                      "follow.\n"
                       "Notes that you enter afterwards follow them. Those that are there already "
                       "keep their sound.\n"
                       "To change the key within the piece, switch on \"From here on\" first");
@@ -1133,9 +1135,16 @@ void Ribbon::addKeyGroup(wxRibbonPage* page)
         gc.StrokeLine(20, 12, 15, 12.5);
         gc.StrokeLine(20, 12, 19, 17);
     });
-    addButton(addGroup(page, "Whole score", transposeIcon), "Transpose", transposeIcon,
+    auto* whole = addGroup(page, "Whole score", transposeIcon);
+    addButton(whole, "Transpose", transposeIcon,
               "Move all notes of all voices to another key, for example for a higher voice",
               [this] { CallAfter(m_commands.transposeScore); });
+    addButton(whole, "Concert pitch", drawIcon([](wxGraphicsContext& gc, const wxColour& colour) {
+                  drawText(gc, colour, "C", 26, false);
+              }),
+              "Show all voices as they sound, instead of as their players read them",
+              [this] { m_editor.setConcertPitch(!m_editor.score().isConcertPitch); },
+              [this] { return m_editor.score().isConcertPitch; });
 }
 
 void Ribbon::syncUpbeat()
@@ -1217,7 +1226,7 @@ void Ribbon::sync()
     }
 
     syncUpbeat();
-    m_key->SetSelection(m_editor.score().keyAt(m_editor.changeMeasure()).fifths
+    m_key->SetSelection(m_editor.shownKeyAt(m_editor.changeMeasure()).fifths
                         + KeySignature::kMax);
 
     m_hasTempo->SetValue(m_editor.tempoMark().has_value());

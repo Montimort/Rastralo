@@ -377,7 +377,8 @@ public:
 
     /// @brief Changes the names and volumes of all voices and which ones are shown, in one step.
     ///
-    /// If the active voice gets hidden, the closest one that is shown becomes active.
+    /// If the active voice gets hidden, the closest one that is shown becomes active. For a
+    /// change of the instrument, see setVoices().
     /// @param entries One entry for each voice; ignored if there are more or fewer, or if
     ///                none is shown.
     void setVoiceEntries(const std::vector<VoiceEntry>& entries);
@@ -391,7 +392,9 @@ public:
 
     /// @brief Adds, removes, reorders and renames the voices, all in one step.
     ///
-    /// A voice that no entry comes from is removed with its notes. An added voice gets a bass
+    /// A voice that no entry comes from is removed with its notes. If a voice gets another
+    /// instrument, its notes stay as they are written. If it is the only voice, its key does, too.
+    /// An added voice gets a bass
     /// clef and no notes, or the clef of the voice above if it shares its staff. The active voice stays the same one as long as it is still there;
     /// otherwise the closest one that is shown takes its place.
     /// @param plan One entry for each voice, from top to bottom. Ignored if it is empty, longer
@@ -441,8 +444,17 @@ public:
     int changeMeasure() const { return m_state.score.measureAt(changeTime()); }
 
     /// @brief Finds the key signature that the next note follows.
-    /// @return The one of the measure that the note goes into.
+    /// @return The one on the staff of the active voice, in the measure that the note goes into.
     KeySignature inputKey() const;
+
+    /// @brief Finds the key signature to show to the user, and that setKey() compares with.
+    /// @param measure Index of the measure.
+    /// @return The one on the staff of the active voice.
+    KeySignature shownKeyAt(int measure) const;
+
+    /// @brief Switches between concert pitch and what the players read.
+    /// @param isSet The new value of Score::isConcertPitch.
+    void setConcertPitch(bool isSet);
 
     /// @brief Changes the clef of the active voice, and of the other one on its staff.
     ///
@@ -456,7 +468,8 @@ public:
     /// All notes keep their sound. Those that belong to the new key are written as such, for
     /// example D sharp as E flat in E flat major. Input::preferFlats follows the key. Notes tied
     /// to an earlier one are written like that one.
-    /// @param key    The new key signature, within its limits.
+    /// @param key    The new key signature, within its limits. Like shownKeyAt(), it is the one
+    ///               for the active voice.
     /// @param extent Where it applies.
     void setKey(KeySignature key, Extent extent = Extent::Section);
 
@@ -466,7 +479,7 @@ public:
     /// Those that would need a double sharp or flat are written in a simpler way. Between keys
     /// that sound the same, only the spelling changes. Input::preferFlats follows the key. Later
     /// key signatures move equally far.
-    /// @param key  The new key signature at the start, within its limits.
+    /// @param key  The new key signature at the start, within its limits, as for setKey().
     /// @param isUp Whether to move the notes up instead of down, by less than an octave.
     /// @return False if a note would leave the range of a piano; then nothing changes.
     bool transposeTo(KeySignature key, bool isUp);
@@ -585,6 +598,8 @@ private:
         int row = 0;               ///< Number of shown voices above it, from the first one.
         int offset = 0;            ///< Ticks from the start of the selection.
         std::vector<Event> events; ///< The events, one after the other.
+        /// @brief What the notes are written for.
+        InstrumentKind instrument = InstrumentKind::AsWritten;
     };
 
     /// @brief Leaves nothing selected, without a notification.
@@ -712,6 +727,19 @@ private:
     /// @return Diatonic position as in Pitch::step. Without a note before the cursor, it is the
     ///         middle line of the staff.
     int referenceStep() const;
+
+    /// @brief Tells whether a voice can have a note.
+    /// @param voice Index of the voice.
+    /// @param midi  MIDI number of the key that sounds.
+    /// @return False if the piano does not have it, or if it would be written too low for a file.
+    bool canHave(int voice, int midi) const;
+
+    /// @brief Keeps the key signatures on the staff of the only voice after its instrument has
+    ///        changed. Those of the score move instead.
+    ///
+    /// With several voices, or in concert pitch, this does nothing.
+    /// @param before The earlier instrument of the voice.
+    void keepStaffKey(InstrumentKind before);
 
     /// @brief Changes the length of all selected notes, or of a single selected rest.
     /// @param value The new length.

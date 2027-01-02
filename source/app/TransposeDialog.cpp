@@ -44,7 +44,8 @@ TransposeDialog::TransposeDialog(wxWindow* parent, KeySignature key)
 
     auto* column = new wxBoxSizer(wxVERTICAL);
     column->Add(new wxStaticText(this, wxID_ANY, "Moves all notes of all voices to another key.\n"
-                                 "The keys are those at the start of the score."),
+                                 "The keys are those at the start of the score, for the selected "
+                                 "voice."),
                 0, wxLEFT | wxRIGHT | wxTOP, FromDIP(14));
     column->Add(grid, 0, wxALL, FromDIP(14));
     column->Add(m_up, 0, wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(14));

@@ -4,6 +4,7 @@
 #include <wx/bmpbuttn.h>
 #include <wx/button.h>
 #include <wx/checkbox.h>
+#include <wx/choice.h>
 #include <wx/scrolwin.h>
 #include <wx/sizer.h>
 #include <wx/slider.h>
@@ -15,7 +16,7 @@
 
 namespace
 {
-constexpr int kColumns = 8; ///< Show, name, staff, volume, percent, up, down and remove.
+constexpr int kColumns = 9; ///< Show, name, instrument, staff, volume, percent, up, down and remove.
 } // namespace
 
 VoicesDialog::VoicesDialog(wxWindow* parent, const std::vector<Voice>& voices, int current)
@@ -94,9 +95,18 @@ void VoicesDialog::addRow(std::size_t row)
     auto* box = new wxCheckBox(m_list, wxID_ANY, wxString::Format("Voice %zu", row + 1));
     box->SetValue(entry.isShown);
     auto* field = new wxTextCtrl(m_list, wxID_ANY, wxString::FromUTF8(entry.name),
-                                 wxDefaultPosition, FromDIP(wxSize(260, -1)));
+                                 wxDefaultPosition, FromDIP(wxSize(200, -1)));
     if (row == 0)
         field->SetHint("For example Violin I");
+    wxArrayString names;
+    for (const InstrumentInfo& info : allInstruments())
+        names.push_back(wxString::FromUTF8(info.name));
+    auto* instrument = new wxChoice(m_list, wxID_ANY, wxDefaultPosition, wxDefaultSize, names);
+    instrument->SetToolTip("Decides how the written notes sound. They stay as they are on the sheet");
+    // Otherwise GTK opens the long list with a large empty space above the first entries.
+    instrument->SetColumns(1);
+    instrument->SetSelection(static_cast<int>(entry.instrument));
+    instrument->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) { updateStaves(); });
     auto* shares = new wxCheckBox(m_list, wxID_ANY, "On staff above");
     shares->SetToolTip("Write this voice on the same staff as the one above it");
     shares->SetValue(entry.sharesStaff);
@@ -113,9 +123,10 @@ void VoicesDialog::addRow(std::size_t row)
         if (onVolumeChanged)
             onVolumeChanged();
     });
-    // The mouse wheel scrolls the list, instead of changing the volumes on the way.
-    volume->Bind(wxEVT_MOUSEWHEEL,
-                 [this](wxMouseEvent& event) { m_list->ProcessWindowEvent(event); });
+    // The mouse wheel scrolls the list, instead of changing these on the way.
+    for (wxWindow* control : {static_cast<wxWindow*>(volume), static_cast<wxWindow*>(instrument)})
+        control->Bind(wxEVT_MOUSEWHEEL,
+                      [this](wxMouseEvent& event) { m_list->ProcessWindowEvent(event); });
 
     const auto smallButton = [this](const wxArtID& art, const wxString& tip, bool enabled) {
         auto* button = new wxBitmapButton(
@@ -157,6 +168,7 @@ void VoicesDialog::addRow(std::size_t row)
 
     m_grid->Add(box, 0, wxALIGN_CENTRE_VERTICAL);
     m_grid->Add(field, 0, wxEXPAND);
+    m_grid->Add(instrument, 0, wxALIGN_CENTRE_VERTICAL);
     m_grid->Add(shares, 0, wxALIGN_CENTRE_VERTICAL);
     m_grid->Add(volume, 0, wxALIGN_CENTRE_VERTICAL);
     m_grid->Add(percent, 0, wxALIGN_CENTRE_VERTICAL);
@@ -166,6 +178,7 @@ void VoicesDialog::addRow(std::size_t row)
     m_boxes.push_back(box);
     m_shares.push_back(shares);
     m_fields.push_back(field);
+    m_instruments.push_back(instrument);
     m_volumes.push_back(volume);
 }
 
@@ -175,6 +188,7 @@ void VoicesDialog::fill(int focused)
     m_boxes.clear();
     m_shares.clear();
     m_fields.clear();
+    m_instruments.clear();
     m_volumes.clear();
     for (std::size_t row = 0; row < m_plan.size(); ++row)
         addRow(row);
@@ -204,12 +218,16 @@ void VoicesDialog::fill(int focused)
 void VoicesDialog::updateStaves()
 {
     bool isFree = false; // whether the staff above has room
-    for (wxCheckBox* box : m_shares)
+    for (std::size_t v = 0; v < m_shares.size(); ++v)
     {
+        wxCheckBox* box = m_shares[v];
         box->Enable(isFree);
         if (!isFree)
             box->SetValue(false);
         isFree = !box->GetValue();
+        m_instruments[v]->Enable(isFree);
+        if (!isFree)
+            m_instruments[v]->SetSelection(m_instruments[v - 1]->GetSelection());
     }
 }
 
@@ -248,6 +266,7 @@ void VoicesDialog::collect()
         entry.isShown = m_boxes[v]->GetValue();
         entry.volume = m_volumes[v]->GetValue();
         entry.sharesStaff = m_shares[v]->GetValue();
+        entry.instrument = static_cast<InstrumentKind>(m_instruments[v]->GetSelection());
     }
 }
 
