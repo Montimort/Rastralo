@@ -1,6 +1,7 @@
 /// @file
 /// @brief Tests for the distribution of a score over pages.
 
+#include "core/Lyrics.h"
 #include "core/Editor.h"
 #include "layout/PageLayout.h"
 
@@ -1129,4 +1130,85 @@ TEST(PageLayoutTest, Fingerings)
         }
         EXPECT_EQ(count, 128u);
     }
+}
+
+TEST(PageLayoutTest, Lyrics)
+{
+    Score plain = scoreWith(0, 2);
+    for (Voice& voice : plain.voices)
+        for (int i = 0; i < 60; ++i)
+            voice.events.push_back({{{i % 7 == 0 ? 22 : 36, 1}}, {i % 3 == 0 ? 4 : 16}});
+    plain.voices[0].events[3].dynamic = Dynamic::F;
+    for (const bool sharesStaff : {false, true})
+    {
+        SCOPED_TRACE(sharesStaff);
+        plain.voices[1].entry.sharesStaff = sharesStaff;
+        Score score = plain;
+        std::string text;
+        for (int i = 0; i < 10; ++i)
+            text += "Strength-ening through a_ i-__sles ";
+        setLyrics(score.voices[0].events, 0, parseLyrics(text));
+        setLyrics(score.voices[0].events, 3, parseLyrics("*7 la la"));
+        setLyrics(score.voices[1].events, 0, parseLyrics("*2 " + text));
+        checkPages(PageLayout(score));
+        checkSameBreaks(score);
+
+        const PageLayout pages(score);
+        std::size_t count = 0;
+        std::size_t numbers = 0;
+        for (const ScoreLayout::System& system : pages.music().systems())
+        {
+            count += system.syllables.size();
+            std::map<std::pair<int, int>, double> ends; // by voice and row
+            for (const ScoreLayout::PlacedSyllable& syllable : system.syllables)
+            {
+                const double y = ScoreLayout::lyricsY(system, syllable.voice, syllable.row);
+                const double left = syllable.x - syllable.width / 2;
+                const double right = syllable.x + syllable.width / 2;
+                numbers += syllable.isNumbered ? 1 : 0;
+                const auto last = ends.try_emplace({syllable.voice, syllable.row}, 0).first;
+                EXPECT_GT(left, last->second);
+                last->second = right;
+                EXPECT_LT(right, system.right);
+                EXPECT_LT(y, system.bottom);
+                EXPECT_GT(y, system.top);
+                for (const double barline : system.barlines)
+                    EXPECT_TRUE(right <= barline || left >= barline);
+                const double staff = system.staffBottoms[syllable.voice];
+                if (sharesStaff && syllable.voice == 0)
+                    EXPECT_LT(y, staff - 5 * ScoreLayout::kSpace);
+                else
+                    EXPECT_GT(y, staff + ScoreLayout::kSpace);
+                const auto element = pages.music().elementAt(system, {syllable.x, y});
+                ASSERT_TRUE(element);
+                EXPECT_EQ(element->event, syllable.event);
+                EXPECT_EQ(element->verse, syllable.verse);
+            }
+            if (!sharesStaff && system.lyricsRows[0] > 0) // clear of the next staff
+            {
+                EXPECT_LT(ScoreLayout::lyricsY(system, 0, system.lyricsRows[0] - 1),
+                          system.staffBottoms[1] - 5 * ScoreLayout::kSpace);
+            }
+            for (const ScoreLayout::PlacedLyricsLine& line : system.lyricsLines)
+            {
+                EXPECT_GT(line.right, line.left);
+                EXPECT_LE(line.right, system.right);
+            }
+        }
+        std::size_t syllables = 0;
+        for (const Voice& voice : score.voices)
+            for (const Event& event : voice.events)
+                for (const auto& [verse, syllable] : event.lyrics)
+                    syllables += syllable.isHeld ? 0 : 1;
+        EXPECT_EQ(count, syllables);
+        EXPECT_EQ(numbers, 2u); // the verses of the upper voice; the other one has only one
+    }
+
+    // Lyrics only make more space where they need it.
+    Score score = plain;
+    setLyrics(score.voices[0].events, 0, parseLyrics("a"));
+    const PageLayout before(plain);
+    const PageLayout after(score);
+    EXPECT_NEAR(before.music().systems()[0].right, after.music().systems()[0].right, 1e-6);
+    EXPECT_EQ(before.music().systems()[0].barlines, after.music().systems()[0].barlines);
 }

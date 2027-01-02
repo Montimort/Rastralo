@@ -75,6 +75,9 @@ public:
     ///        selected then.
     std::function<void()> onTextActivated;
 
+    /// @brief Called when the user double-clicks a syllable, with its verse from 0.
+    std::function<void(int)> onLyricsActivated;
+
     /// @brief Called when a note or rest was selected with the mouse.
     std::function<void()> onEventClicked;
 

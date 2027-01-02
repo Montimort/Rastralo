@@ -284,6 +284,28 @@ constexpr Articulation kArticulations[] = {Articulation::Staccato, Articulation:
 /// @return True if a note can only have one of them.
 bool excludeEachOther(Articulation a, Articulation b);
 
+constexpr int kMaxVerses = 9; ///< So many verses of lyrics are possible.
+
+/// @brief What a note has of the lyrics in one verse.
+struct Syllable
+{
+    std::string text{};     ///< The syllable in UTF-8; empty if there is none.
+    bool joinsNext = false; ///< Whether the word goes on with the next syllable.
+    bool isHeld = false;    ///< Whether the syllable before is held; it has no text of its own then.
+
+    /// @brief Tells whether there is nothing at all.
+    /// @return True if the note is not sung in this verse.
+    bool isEmpty() const { return text.empty() && !isHeld; }
+
+    /// @brief Compares two syllables.
+    /// @param o The other one.
+    /// @return True if both are equal.
+    bool operator==(const Syllable& o) const
+    {
+        return text == o.text && joinsNext == o.joinsNext && isHeld == o.isHeld;
+    }
+};
+
 /// @brief A note, a chord or a rest.
 struct Event
 {
@@ -298,6 +320,7 @@ struct Event
     bool hasFermata = false; ///< Whether it is held longer, and all voices wait.
     std::string text{};      ///< Written above it, in UTF-8; may be empty.
     std::set<Articulation> articulations{}; ///< How to play it; none for a rest.
+    std::map<int, Syllable> lyrics{}; ///< By verse, from 0; only for those with isSung().
 
     /// @brief Tells rests from notes.
     /// @return True for a rest.
@@ -311,7 +334,7 @@ struct Event
         return pitches == o.pitches && value == o.value && dynamic == o.dynamic
                && hairpin == o.hairpin && ties == o.ties && isSlurred == o.isSlurred
                && startsSlur == o.startsSlur && hasFermata == o.hasFermata && text == o.text
-               && articulations == o.articulations;
+               && articulations == o.articulations && lyrics == o.lyrics;
     }
 };
 
@@ -384,8 +407,14 @@ std::vector<Pitch> commonPitches(const std::vector<Event>& events, std::size_t e
 /// @return True if there is a tie.
 bool isTiedFromPrevious(const std::vector<Event>& events, std::size_t event, const Pitch& pitch);
 
+/// @brief Tells whether an event can have a syllable.
+/// @param events The events of its voice.
+/// @param event  Index of the event.
+/// @return False for a rest, and if all notes are tied to those before.
+bool isSung(const std::vector<Event>& events, std::size_t event);
+
 /// @brief Removes the ties whose notes do not follow each other any more or have different
-///        pitches, slurs that lead beyond the end, and articulations of rests.
+///        pitches, slurs that lead beyond the end, articulations of rests, and lyrics without isSung().
 /// @param events The events of a voice.
 void tidyJoins(std::vector<Event>& events);
 

@@ -13,6 +13,7 @@
 #include <cstring>
 #include <map>
 #include <numeric>
+#include <set>
 #include <tuple>
 #include <utility>
 
@@ -119,6 +120,37 @@ double fingeringWidth(const std::string& text)
            * kValveWidth;
 }
 
+constexpr double kLyricsSize = 1.7 * kSpace; ///< Font size of lyrics.
+constexpr double kLyricsRow = 2.3 * kSpace;  ///< Height of a row of lyrics.
+constexpr double kWordGap = 0.7 * kSpace;    ///< Least space between two words.
+constexpr double kHyphenGap = 1.3 * kSpace;  ///< Least space between syllables of a word.
+constexpr double kHyphenWidth = 0.6 * kSpace; ///< Length of a hyphen.
+constexpr double kHeadCentre = 0.9 * kSpace; ///< From the left of the heads to their centre.
+
+/// @brief Estimates the width of a syllable, more closely than textWidth().
+///
+/// Too much space between notes is easier to see than above them.
+/// @param text The text in UTF-8.
+/// @return The width, for a wide font.
+double syllableWidth(const std::string& text)
+{
+    const wxString narrow = "iljtfrI.,;:!?'()| ";
+    const wxString wide = "mwMWQOGD";
+    double width = 0;
+    for (const wxUniChar c : wxString::FromUTF8(text))
+    {
+        if (c.GetValue() >= 0x1100 && (c.GetValue() < 0x2000 || c.GetValue() > 0x206f))
+            width += 1.05; // East Asian characters
+        else if (c == 0x2019 || narrow.Find(c) != wxNOT_FOUND)
+            width += 0.42;
+        else if (wide.Find(c) != wxNOT_FOUND)
+            width += 0.95;
+        else
+            width += wxIsupper(c) ? 0.75 : 0.62;
+    }
+    return width * kLyricsSize;
+}
+
 /// @brief Finds the pitch on the lowest staff line.
 /// @param clef The clef of the staff.
 /// @return Diatonic position, see Pitch::step.
@@ -174,6 +206,7 @@ struct Column
     std::size_t begin = 0;  ///< Index of the first part.
     std::size_t end = 0;    ///< Index behind the last part.
     std::size_t clefs = 0;  ///< The most clefs on a staff that change before it.
+    double syllables = 0;   ///< Space for long syllables, before the accidentals.
     double accidentals = 0; ///< Space left of the heads, behind the clefs.
     double notes = 0;       ///< Space from the heads to the next column.
 };
@@ -227,6 +260,57 @@ double lastClefsWidth(const Score& score, const Measure& measure, std::size_t nu
     const int end = score.measureStart(static_cast<int>(number) + 1) + 1;
     return static_cast<double>(mostClefs(score, lastClefsFrom(score, measure, number), end))
            * kClefChangeWidth;
+}
+
+/// @brief Moves columns apart so that syllables do not touch each other or the barlines.
+/// @param score   The score.
+/// @param measure The measure.
+/// @param columns Its columns, which are changed.
+void spreadForLyrics(const Score& score, const Measure& measure, std::vector<Column>& columns)
+{
+    std::map<std::pair<int, int>, double> ends; // of the last syllable, by voice and verse
+    double left = 0;     // of the column
+    double farthest = 0; // right end of all syllables
+    for (std::size_t c = 0; c < columns.size(); ++c)
+    {
+        Column& column = columns[c];
+        left += static_cast<double>(column.clefs) * kClefChangeWidth;
+        std::vector<std::pair<std::pair<int, int>, std::pair<double, double>>> found;
+        double missing = 0;
+        for (std::size_t i = column.begin; i < column.end; ++i)
+        {
+            const Part& part = measure.parts[i];
+            if (part.continuation)
+                continue;
+            const Event& event =
+                score.voices[static_cast<std::size_t>(part.voice)].events[part.event];
+            const auto clash = column.clashes.find(i);
+            const double x = left + column.accidentals + kHeadCentre
+                             + (clash != column.clashes.end() ? clash->second.shift : 0);
+            for (const auto& [verse, syllable] : event.lyrics)
+            {
+                if (syllable.text.empty())
+                    continue;
+                const double half = syllableWidth(syllable.text) / 2;
+                const std::pair<int, int> place{part.voice, verse};
+                const auto before = ends.find(place);
+                const double free = before != ends.end() ? before->second
+                                                         : kWordGap / 2 - kBarPadding;
+                missing = std::max(missing, free - (x - half));
+                found.push_back({place, {x + half, syllable.joinsNext ? kHyphenGap : kWordGap}});
+            }
+        }
+        (c > 0 ? columns[c - 1].notes : column.syllables) += missing;
+        left += missing;
+        for (const auto& [place, end] : found)
+        {
+            ends[place] = end.first + missing + end.second;
+            farthest = std::max(farthest, end.first + missing);
+        }
+        left += column.accidentals + column.notes;
+    }
+    if (!ends.empty())
+        columns.back().notes += std::max(0.0, farthest + kWordGap / 2 - left);
 }
 
 /// @brief Groups the parts of a measure into columns and finds their natural widths.
@@ -301,6 +385,7 @@ std::vector<Column> buildColumns(const Score& score, const Measure& measure, std
         begin = column.end;
         columns.push_back(column);
     }
+    spreadForLyrics(score, measure, columns);
     return columns;
 }
 
@@ -332,8 +417,8 @@ double notesWidth(const Score& score, const Measure& measure, std::size_t number
 {
     double width = kBarPadding;
     for (const Column& column : buildColumns(score, measure, number))
-        width += static_cast<double>(column.clefs) * kClefChangeWidth + column.accidentals
-                 + column.notes;
+        width += static_cast<double>(column.clefs) * kClefChangeWidth + column.syllables
+                 + column.accidentals + column.notes;
     return std::max(width, 6 * kSpace);
 }
 
@@ -539,14 +624,14 @@ void ScoreLayout::placeMeasure(System& system, const Measure& measure, std::size
                 }
             }
         }
-        x += clefsWidth;
+        x += clefsWidth + column.syllables * scale;
         lefts.push_back(x);
         for (std::size_t i = column.begin; i < column.end; ++i)
         {
             PlacedPart placed;
             placed.part = measure.parts[i];
             placed.left = x;
-            placed.x = x + column.accidentals * scale + 0.9 * kSpace;
+            placed.x = x + column.accidentals * scale + kHeadCentre;
             placed.time = start + placed.part.tick;
             const std::vector<Pitch>& pitches = eventOf(placed.part).pitches;
             if (!pitches.empty())
@@ -943,6 +1028,13 @@ ScoreLayout::ScoreLayout(const Score& score, double width, Purpose purpose)
         };
         m_hasDynamicsAbove.push_back(v + 1 < m_score.voices.size() && !startsStaff(v + 1)
                                      && hasDynamics(v) && hasDynamics(v + 1));
+        const auto hasLyrics = [&](std::size_t voice) {
+            const std::vector<Event>& events = m_score.voices[voice].events;
+            return std::any_of(events.begin(), events.end(),
+                               [](const Event& event) { return !event.lyrics.empty(); });
+        };
+        m_hasLyricsAbove.push_back(v + 1 < m_score.voices.size() && !startsStaff(v + 1)
+                                   && hasLyrics(v) && hasLyrics(v + 1));
         m_sides.emplace_back(m_score.voices[v].events.size(), Side::Alone);
     }
 
@@ -1081,6 +1173,7 @@ ScoreLayout::ScoreLayout(const Score& score, double width, Purpose purpose)
             system.signatures.back().right += x;
         }
         placeSlurs(system, slurs);
+        placeLyrics(system);
         placeFingerings(system);
         placeAnnotations(system);
         const double signTexts = placeSigns(system);
@@ -1110,16 +1203,20 @@ ScoreLayout::ScoreLayout(const Score& score, double width, Purpose purpose)
             double below = 0;
             bool hasDynamicsAbove = false;
             bool hasDynamicsBelow = false;
+            int lyricsAbove = 0; // rows
+            int lyricsBelow = 0;
             do // all voices on the staff
             {
                 above = std::max(above, allNeeds[v].above);
                 below = std::max(below, allNeeds[v].below);
                 (m_hasDynamicsAbove[v] ? hasDynamicsAbove : hasDynamicsBelow) |=
                     allNeeds[v].hasDynamics;
+                (m_hasLyricsAbove[v] ? lyricsAbove : lyricsBelow) += system.lyricsRows[v];
                 ++v;
             } while (v < allNeeds.size() && !startsStaff(v));
 
-            y += 3 * kSpace + above + (hasDynamicsAbove ? 2.4 * kSpace : 0);
+            y += 3 * kSpace + above + (hasDynamicsAbove ? 2.4 * kSpace : 0)
+                 + lyricsAbove * kLyricsRow;
             const double staffTop = y;
             const double staffBottom = staffTop + 4 * kSpace;
             y = staffBottom + below + 2.5 * kSpace;
@@ -1133,8 +1230,16 @@ ScoreLayout::ScoreLayout(const Score& score, double width, Purpose purpose)
                 system.dynamicYs.push_back(m_hasDynamicsAbove[voice] ? dynamicsAbove
                                                                      : dynamicsBelow);
             }
+            const double lyricsBottom =
+                dynamicsAbove + (hasDynamicsAbove ? -1.2 * kSpace : 1.1 * kSpace);
+            const double lyricsTop = dynamicsBelow + (hasDynamicsBelow ? 1.1 : -0.9) * kSpace;
+            for (std::size_t voice = first; voice < v; ++voice)
+                system.lyricsTops.push_back(
+                    m_hasLyricsAbove[voice] ? lyricsBottom - lyricsAbove * kLyricsRow : lyricsTop);
             if (hasDynamicsBelow)
                 y = std::max(y, dynamicsBelow + 1.2 * kSpace);
+            if (lyricsBelow > 0)
+                y = std::max(y, lyricsTop + lyricsBelow * kLyricsRow + 0.6 * kSpace);
         }
         y += 2 * kSpace;
         system.bottom = y;
@@ -1458,6 +1563,7 @@ void ScoreLayout::drawSystem(wxGraphicsContext& gc, std::size_t index,
     drawHairpins(gc, system);
     drawDynamics(gc, system);
     drawAnnotations(gc, system, highlights);
+    drawLyrics(gc, system, highlights);
     drawTempos(gc, system);
 }
 
@@ -2183,6 +2289,141 @@ void ScoreLayout::placeEndings(System& system) const
     }
 }
 
+double ScoreLayout::lyricsY(const System& system, int voice, int row)
+{
+    return system.lyricsTops[static_cast<std::size_t>(voice)] + (row + 0.5) * kLyricsRow;
+}
+
+void ScoreLayout::placeLyrics(System& system) const
+{
+    const auto syllableOf = [&](int voice, std::size_t event, int verse) -> const Syllable* {
+        const std::map<int, Syllable>& lyrics =
+            m_score.voices[static_cast<std::size_t>(voice)].events[event].lyrics;
+        const auto found = lyrics.find(verse);
+        return found == lyrics.end() ? nullptr : &found->second;
+    };
+    for (std::size_t v = 0; v < m_score.voices.size(); ++v)
+    {
+        const int voice = static_cast<int>(v);
+        const std::vector<Event>& events = m_score.voices[v].events;
+        std::vector<const PlacedPart*> parts;
+        std::set<int> verses; // in this system
+        for (const PlacedPart& placed : system.parts)
+            if (placed.part.voice == voice)
+            {
+                parts.push_back(&placed);
+                for (const auto& [verse, syllable] : events[placed.part.event].lyrics)
+                    verses.insert(verse);
+            }
+        system.lyricsRows.push_back(static_cast<int>(verses.size()));
+
+        const auto hasOther = [&](int verse) {
+            return std::any_of(events.begin(), events.end(), [&](const Event& event) {
+                return std::any_of(event.lyrics.begin(), event.lyrics.end(),
+                                   [&](const auto& entry) { return entry.first != verse; });
+            });
+        };
+        // The closest syllable with a text, in the lines before or behind this one
+        const auto isInWord = [&](int verse, std::size_t behind) {
+            for (std::size_t i = behind; i-- > 0;)
+                if (const Syllable* s = syllableOf(voice, i, verse); s && !s->isHeld)
+                    return std::optional<bool>(s->joinsNext);
+            return std::optional<bool>();
+        };
+        const auto next = [&](int verse, std::size_t from) -> const Syllable* {
+            for (std::size_t i = from; i < events.size(); ++i)
+                if (const Syllable* s = syllableOf(voice, i, verse))
+                    return s;
+            return nullptr;
+        };
+
+        int row = 0;
+        for (const int verse : verses)
+        {
+            const std::optional<bool> before = isInWord(verse, parts.front()->part.event);
+            bool joins = before.value_or(false);
+            double end = system.contentLeft; // of the last syllable
+            std::optional<double> heldTo;    // right end of the last note that it is held for
+            const auto finish = [&](double left) {
+                if (joins && (heldTo || end > system.contentLeft))
+                    system.lyricsLines.push_back({voice, row, end, left, true});
+                else if (!joins && heldTo && *heldTo > end + 0.3 * kSpace)
+                    system.lyricsLines.push_back({voice, row, end + 0.2 * kSpace, *heldTo, false});
+            };
+            bool isFirst = !before;
+            for (const PlacedPart* placed : parts)
+            {
+                const Syllable* syllable = syllableOf(voice, placed->part.event, verse);
+                if (!syllable)
+                    continue;
+                if (syllable->isHeld)
+                {
+                    heldTo = placed->x + 0.7 * kSpace;
+                    continue;
+                }
+                if (placed->part.continuation)
+                    continue;
+                const double width = syllableWidth(syllable->text);
+                finish(placed->x - width / 2);
+                system.syllables.push_back({syllable->text, voice, placed->part.event, verse, row,
+                                            placed->x, width, isFirst && hasOther(verse)});
+                isFirst = false;
+                joins = syllable->joinsNext;
+                end = placed->x + width / 2;
+                heldTo.reset();
+            }
+            const Syllable* following = next(verse, parts.back()->part.event + 1);
+            if (joins && following)
+                finish(system.right);
+            else if (!joins)
+            {
+                if (heldTo && following && following->isHeld)
+                    heldTo = system.right;
+                finish(system.right);
+            }
+            ++row;
+        }
+    }
+}
+
+void ScoreLayout::drawLyrics(wxGraphicsContext& gc, const System& system,
+                             const std::vector<Highlight>& highlights) const
+{
+    const wxFontInfo style = wxFontInfo().Family(wxFONTFAMILY_ROMAN);
+    for (const PlacedSyllable& syllable : system.syllables)
+    {
+        Part part;
+        part.voice = syllable.voice;
+        part.event = syllable.event;
+        const double top = lyricsY(system, syllable.voice, syllable.row)
+                           - kLyricsSize * kLineSpacing / 2;
+        drawText(gc, wxString::FromUTF8(syllable.text), syllable.x, top, kLyricsSize, 0.5,
+                 syllable.width + kWordGap / 2, style, colourOf(part, highlights));
+        if (syllable.isNumbered)
+            drawText(gc, wxString::Format("%d.", syllable.verse + 1),
+                     syllable.x - syllable.width / 2 - 0.3 * kSpace, top, kLyricsSize, 1,
+                     3 * kSpace, style, kInk);
+    }
+    gc.SetPen(wxPen(kInk, 1));
+    for (const PlacedLyricsLine& line : system.lyricsLines)
+    {
+        const double y = lyricsY(system, line.voice, line.row);
+        const double width = line.right - line.left;
+        if (!line.isHyphen)
+        {
+            gc.StrokeLine(line.left, y + 0.45 * kSpace, line.right, y + 0.45 * kSpace);
+            continue;
+        }
+        const int count = std::max(1, static_cast<int>(width / (12 * kSpace)));
+        for (int i = 1; i <= count; ++i)
+        {
+            const double x = line.left + width * i / (count + 1);
+            gc.StrokeLine(x - kHyphenWidth / 2, y + 0.1 * kSpace, x + kHyphenWidth / 2,
+                          y + 0.1 * kSpace);
+        }
+    }
+}
+
 std::optional<ScoreLayout::Element> ScoreLayout::elementAt(const System& system,
                                                            const wxPoint2DDouble& place) const
 {
@@ -2194,6 +2435,13 @@ std::optional<ScoreLayout::Element> ScoreLayout::elementAt(const System& system,
         const double y = (text.voice < 0 ? system.markY : system.staffBottoms[text.voice]) + text.y;
         if (isWithin(text.left, text.left + text.width, y - kTextRow / 2, y + kTextRow / 2))
             return Element{text.voice, text.event, text.mark};
+    }
+    for (const PlacedSyllable& syllable : system.syllables)
+    {
+        const double y = lyricsY(system, syllable.voice, syllable.row);
+        if (isWithin(syllable.x - syllable.width / 2, syllable.x + syllable.width / 2,
+                     y - kLyricsRow / 2, y + kLyricsRow / 2))
+            return Element{syllable.voice, syllable.event, {}, syllable.verse};
     }
     for (const PlacedSign& sign : system.signs)
         if (isWithin(sign.left, sign.right, system.markY - 1.6 * kSpace,

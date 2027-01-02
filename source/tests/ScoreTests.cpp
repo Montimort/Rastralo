@@ -2,6 +2,7 @@
 /// @brief Tests for the score and for editing it.
 
 #include "core/Editor.h"
+#include "core/Lyrics.h"
 
 #include <gtest/gtest.h>
 
@@ -3504,4 +3505,100 @@ TEST(FingeringTest, WhichNotesHaveOne)
     EXPECT_EQ(all(), "1 3,,,,"); // still what the player reads
     voice.entry.instrument = InstrumentKind::HornF;
     EXPECT_EQ(all(), ",,,,");
+}
+
+TEST(LyricsTest, TypedText)
+{
+    using Syllables = std::vector<Syllable>;
+    const Syllable none;
+    const Syllable held{"", false, true};
+    EXPECT_EQ(parseLyrics("A-ma-zing grace,\n  how"),
+              (Syllables{{"A", true}, {"ma", true}, {"zing"}, {"grace,"}, {"how"}}));
+    EXPECT_EQ(parseLyrics("Ah__ the~end * a-_men"),
+              (Syllables{{"Ah"}, held, held, {"the end"}, none, {"a", true}, held, {"men"}}));
+    EXPECT_EQ(parseLyrics("A - men"), (Syllables{{"A", true}, {"men"}})); // pasted like this
+    EXPECT_EQ(parseLyrics("*3 st*r *x"), (Syllables{none, none, none, {"st*r"}, {"*x"}}));
+    EXPECT_EQ(parseLyrics("- _ ~"), Syllables{held});
+    EXPECT_TRUE(parseLyrics(" \n ").empty());
+    EXPECT_LE(parseLyrics("*99999 *999999999999").size(), 10001u);
+
+    for (const char* text :
+         {"A-ma-zing grace, how", "Ah__ the~end * a-_men", "*5 Schö-ne Grü-ße", "*", "a * * b",
+          "* a *3 b", "_ a", "a-_-b", "l'a-mour", "a-", "a- * b", "_ * _"})
+    {
+        SCOPED_TRACE(text);
+        const Syllables syllables = parseLyrics(text);
+        const LyricsText typed = formatLyrics(syllables);
+        Syllables expected = syllables; // without the end that says nothing
+        while (!expected.empty() && expected.back().isEmpty())
+            expected.pop_back();
+        EXPECT_EQ(parseLyrics(typed.text), expected) << typed.text;
+        ASSERT_EQ(typed.starts.size(), expected.size());
+        for (std::size_t i = 0; i < expected.size(); ++i)
+            if (!expected[i].text.empty() && expected[i].text.find(' ') == std::string::npos)
+            {
+                EXPECT_EQ(typed.text.compare(typed.starts[i], expected[i].text.size(),
+                                             expected[i].text), 0);
+            }
+    }
+    EXPECT_EQ(formatLyrics(parseLyrics("*  * * *  a-ma-zing   Ah _ _ the")).text,
+              "*4 a-ma-zing Ah__ the");
+    // A hyphen or line from a file must not divide the syllable.
+    EXPECT_EQ(parseLyrics(formatLyrics({{"a-b_c"}}).text).size(), 1u);
+}
+
+TEST(LyricsTest, BelongToTheirNotes)
+{
+    Editor editor;
+    for (const int midi : {60, 62, 64, 65, 67})
+        editor.pressKey(midi);
+    editor.setLyrics({"one two three four five", "eins"});
+    const std::vector<std::string> all = editor.lyrics();
+    ASSERT_EQ(all.size(), static_cast<std::size_t>(kMaxVerses));
+    EXPECT_EQ(all[0], "one two three four five");
+    EXPECT_EQ(all[1], "eins");
+    EXPECT_EQ(all[2], "");
+
+    editor.selectEvent(0, 2);
+    EXPECT_EQ(editor.lyricsPosition(0), 8u); // "three"
+    EXPECT_EQ(editor.lyricsPosition(1), 4u); // the end
+    editor.transpose(2);
+    EXPECT_EQ(editor.lyrics(), all);
+    editor.deleteCurrent();
+    EXPECT_EQ(editor.lyrics()[0].find("three"), std::string::npos);
+    EXPECT_NE(editor.lyrics()[0].find("four five"), std::string::npos);
+    editor.undo();
+    EXPECT_EQ(editor.lyrics(), all);
+
+    editor.selectEvent(0, 0);
+    editor.copy();
+    editor.setCursor(5);
+    editor.paste();
+    EXPECT_EQ(editor.lyrics()[0], "one two three four five one");
+
+    // More syllables than notes, and an empty verse
+    editor.setLyrics({"a b c d e f g h", ""});
+    EXPECT_EQ(editor.lyrics()[0], "a b c d e f");
+    EXPECT_EQ(editor.lyrics()[1], "");
+    editor.undo();
+    EXPECT_EQ(editor.lyrics()[1], "eins *4 eins");
+}
+
+TEST(LyricsTest, OnlyForSungNotes)
+{
+    const Pitch c{28, 0};
+    const Pitch e{30, 0};
+    std::vector<Event> events{
+        {{c}, {4}}, {{c}, {4}}, {{}, {4}}, {{c, e}, {4}}, {{c, e}, {4}}, {{c}, {4}}};
+    events[0].ties = {c};
+    events[3].ties = {c}; // the other note of the chord starts again
+    EXPECT_EQ(sungNotes(events), (std::vector<std::size_t>{0, 3, 4, 5}));
+    setLyrics(events, 0, parseLyrics("a b c d"));
+    EXPECT_TRUE(events[1].lyrics.empty());
+    EXPECT_TRUE(events[2].lyrics.empty());
+    EXPECT_EQ(formatLyrics(lyricsOf(events, 0)).text, "a b c d");
+    events[3].ties = {c, e}; // now both are held
+    events[5].pitches.clear();
+    tidyJoins(events);
+    EXPECT_EQ(formatLyrics(lyricsOf(events, 0)).text, "a b");
 }

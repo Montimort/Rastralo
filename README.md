@@ -71,6 +71,7 @@ list of installed apps in the Windows settings. Its name there contains the vers
 - Loudness, crescendo and decrescendo
 - Repeats with first and second endings, segno, coda and the jumps to them
 - Ties and slurs
+- Lyrics with up to nine verses
 - Staccato, tenuto, accents and similar signs, which are also heard when playing
 - Fermatas, and text above notes, rests and signs
 - Title, subtitle, composer and other text above the music; adjustable paper size
@@ -88,7 +89,7 @@ the original when you save.
 | File | Voices | Pages | Shows |
 |---|---|---|---|
 | `ode-to-joy.musicxml` | Piano | 1 | Chords, triplets, crescendo, fermatas |
-| `frere-jacques.musicxml` | Three voices | 1 | A round |
+| `frere-jacques.musicxml` | Three voices | 2 | A round, lyrics |
 | `minuet-in-g.musicxml` | Piano | 2 | Repeats, slurs |
 | `greensleeves.musicxml` | Flute, violin, harp, cello | 4 | 6/8 time, an upbeat, a change of tempo |
 | `canon-in-d.musicxml` | Three violins, cello | 4 | Notes down to thirty-seconds |
@@ -101,7 +102,7 @@ Rastralo.
 These are not possible yet:
 
 - Time signatures other than 4/4, 3/4, 2/4 and 6/8
-- Lyrics, chord symbols, grace notes, and ornaments such as trills
+- Chord symbols, grace notes, and ornaments such as trills
 - Alto and tenor clefs
 - Playing with other sounds than the piano
 - Entering notes with a MIDI keyboard, and export as MIDI

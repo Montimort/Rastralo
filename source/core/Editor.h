@@ -364,6 +364,19 @@ public:
     /// @param text The text in UTF-8, in a single line; empty to remove it.
     void setText(const std::string& text);
 
+    /// @brief Gives the lyrics of the active voice.
+    /// @return The text of each verse, as for parseLyrics().
+    std::vector<std::string> lyrics() const;
+
+    /// @brief Changes the lyrics of the active voice, in one step.
+    /// @param verses The text of each verse, as for parseLyrics().
+    void setLyrics(const std::vector<std::string>& verses);
+
+    /// @brief Finds the syllable of the current event in lyrics().
+    /// @param verse The verse, from 0.
+    /// @return Where it starts in the text, in bytes.
+    std::size_t lyricsPosition(int verse) const;
+
     /// @brief Switches a sign on or off at currentMeasure(). Its text goes away with it.
     ///
     /// An ending applies to all bars with selected notes, or to those of the selected ending. It

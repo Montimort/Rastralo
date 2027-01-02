@@ -28,6 +28,7 @@
   <li><object type="text/sitemap"><param name="Name" value="Key names, Key notes"><param name="Local" value="notes.html#entering-and-changing-notes"></object>
   <li><object type="text/sitemap"><param name="Name" value="Key signature"><param name="Local" value="keys.html#key-signatures"></object>
   <li><object type="text/sitemap"><param name="Name" value="Loudness"><param name="Local" value="markings.html#loudness"></object>
+  <li><object type="text/sitemap"><param name="Name" value="Lyrics"><param name="Local" value="markings.html#lyrics"></object>
   <li><object type="text/sitemap"><param name="Name" value="Marcato"><param name="Local" value="markings.html#articulation"></object>
   <li><object type="text/sitemap"><param name="Name" value="MusicXML"><param name="Local" value="files.html#saving-and-opening"></object>
   <li><object type="text/sitemap"><param name="Name" value="Octave"><param name="Local" value="notes.html#entering-and-changing-notes"></object>

@@ -1,6 +1,7 @@
 # Score model and editing logic; deliberately free of wxWidgets.
 add_library(RastraloCore STATIC
   Editor.cpp
+  Lyrics.cpp
   Playback.cpp
   Score.cpp
 )
