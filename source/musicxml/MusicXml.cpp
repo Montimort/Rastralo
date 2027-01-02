@@ -12,6 +12,7 @@
 #include <iomanip>
 #include <map>
 #include <memory>
+#include <set>
 #include <sstream>
 #include <stdexcept>
 #include <tuple>
@@ -33,6 +34,11 @@ constexpr const char* kOldOriginalField = "partitura-original"; ///< Its name in
 ///
 /// They contain the id of the part, "yes" or "no" for being shown, the volume and the name.
 constexpr const char* kSecondVoiceField = "rastralo-second-voice";
+/// @brief Name of the fields for voices with VoiceEntry::showsFingerings.
+///
+/// They contain the id of the part and the number of the voice within it. The fingerings are also
+/// written at the notes, for other programs.
+constexpr const char* kFingeringsField = "rastralo-fingerings";
 /// @brief Name of the field for Score::isConcertPitch. The notes are always written as the players
 ///        read them.
 constexpr const char* kConcertPitchField = "rastralo-concert-pitch";
@@ -235,8 +241,9 @@ constexpr std::pair<Articulation, const char*> kArticulationNames[] = {
 /// @param events The events of its voice.
 /// @param slurs  The slurs of its voice.
 /// @param voice  Number of the voice within its part.
+/// @param fingering The fingering of the note; empty for none.
 void writePart(std::ostream& out, const Part& part, const std::vector<Event>& events,
-               const std::vector<Slur>& slurs, int voice)
+               const std::vector<Slur>& slurs, int voice, const std::string& fingering)
 {
     const Event& event = events[part.event];
     // Slurs that meet at a note have different numbers, and so do those of different voices.
@@ -270,6 +277,8 @@ void writePart(std::ostream& out, const Part& part, const std::vector<Event>& ev
                 noteMarks += std::string("<") + name + "/>";
         noteMarks += "</articulations>";
     }
+    if (!fingering.empty() && !part.continuation)
+        noteMarks += "<technical><fingering>" + fingering + "</fingering></technical>";
     const std::size_t notes = std::max<std::size_t>(1, event.pitches.size());
     for (std::size_t i = 0; i < notes; ++i)
     {
@@ -533,7 +542,8 @@ void writeBar(std::ostream& out, const Score& score, const Measure& measure, int
         if (hairpin != Hairpin::None && !part.continuation
             && (i == 0 || events[i - 1].hairpin != hairpin))
             writeWedge(out, hairpin == Hairpin::Crescendo ? "crescendo" : "diminuendo", number);
-        writePart(out, part, events, slurs, number);
+        writePart(out, part, events, slurs, number,
+                  fingeringAt(score, static_cast<std::size_t>(voice), i));
         if (hairpin != Hairpin::None
             && score.measureStart(index) + part.tick + part.value.ticks() == eventEnd
             && (i + 1 == events.size() || events[i + 1].hairpin != hairpin))
@@ -900,6 +910,8 @@ private:
                 m_isConcertPitch = trimmed(node->GetNodeContent()) == "yes";
             else if (name == kJoinsRestsField || name == kOldJoinsRestsField)
                 m_result.score.joinsRests = trimmed(node->GetNodeContent()) != "no";
+            else if (name == kFingeringsField && m_result.writtenByRastralo)
+                m_withFingerings.insert(trimmed(node->GetNodeContent()));
             else if (name == kSecondVoiceField && m_result.writtenByRastralo)
             {
                 wxString left = trimmed(node->GetNodeContent());
@@ -1820,7 +1832,8 @@ private:
                 for (const wxXmlNode* n = c->GetChildren(); n; n = n->GetNext())
                     if (n->GetName() != "fermata" && n->GetType() == wxXML_ELEMENT_NODE && n->GetName() != "tied"
                         && n->GetName() != "tuplet" && n->GetName() != "slur"
-                        && n->GetName() != "articulations")
+                        && n->GetName() != "articulations"
+                        && !(n->GetName() == "technical" && m_result.writtenByRastralo))
                         warnMarkings();
                 for (const wxXmlNode* n = c->GetChildren(); n; n = n->GetNext())
                     if (n->GetName() == "articulations")
@@ -2092,7 +2105,9 @@ private:
             {
                 voices[firstVoice + 1].entry = second->second;
                 voices[firstVoice + 1].entry.instrument = instrument;
+                voices[firstVoice + 1].entry.showsFingerings = m_withFingerings.count(id + " 2") > 0;
             }
+            voices[firstVoice].entry.showsFingerings = m_withFingerings.count(id + " 1") > 0;
         }
 
         if (voices.size() > kMaxVoices)
@@ -2338,6 +2353,7 @@ private:
     std::vector<FoundTempo> m_tempos;            ///< All tempos in the file.
     std::map<wxString, std::string> m_names;     ///< Names of the parts, by id.
     std::map<wxString, int> m_volumes;           ///< Volumes of the parts in percent, by id.
+    std::set<wxString> m_withFingerings; ///< Voices that show them, as in #kFingeringsField.
     std::map<wxString, VoiceEntry> m_secondVoices; ///< Of voices on a shared staff, by part id.
     std::vector<wxString> m_partIds;             ///< Ids of the parts, in their order.
     std::set<int> m_hiddenParts;                 ///< Parts that are not on the sheet.
@@ -2453,6 +2469,10 @@ std::string writtenXml(const Score& score, bool isShownInConcertPitch, const wxS
         addField(kConcertPitchField, "yes");
     if (!score.joinsRests)
         addField(kJoinsRestsField, "no");
+    for (std::size_t v = 0; v < score.voices.size(); ++v)
+        if (const VoiceEntry& entry = score.voices[v].entry; entry.showsFingerings)
+            addField(kFingeringsField, "P" + std::to_string(entry.sharesStaff ? v : v + 1)
+                                           + (entry.sharesStaff ? " 2" : " 1"));
     for (std::size_t v = 1; v < score.voices.size(); ++v)
         if (const VoiceEntry& entry = score.voices[v].entry; entry.sharesStaff)
             addField(kSecondVoiceField, "P" + std::to_string(v) + (entry.isShown ? " yes " : " no ")

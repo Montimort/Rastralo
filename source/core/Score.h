@@ -498,6 +498,17 @@ const InstrumentInfo& infoOf(InstrumentKind kind);
 Pitch writtenFor(const Pitch& pitch, const InstrumentInfo& from, const InstrumentInfo& to,
                  KeySignature concert);
 
+/// @brief Tells whether fingerings can be shown for an instrument.
+/// @param kind Which one.
+/// @return True for those with the valves of a trumpet in B flat.
+bool hasFingerings(InstrumentKind kind);
+
+/// @brief Finds the usual fingering of a note.
+/// @param kind    The instrument.
+/// @param written MIDI number of the note as its player reads it.
+/// @return The valves to press, such as "1 2", or "0" for none; empty if it is not known.
+std::string fingeringOf(InstrumentKind kind, int written);
+
 /// @brief What the list of voices shows about each of them.
 struct VoiceEntry
 {
@@ -507,6 +518,7 @@ struct VoiceEntry
     bool sharesStaff = false; ///< Whether it is on the staff of the voice above; see tidyStaves().
     /// @brief What plays it. Voices on the same staff have the same one.
     InstrumentKind instrument = InstrumentKind::AsWritten;
+    bool showsFingerings = false; ///< Whether to write them above the notes; see fingeringAt().
 
     /// @brief Compares two entries.
     /// @param o The other entry.
@@ -514,7 +526,8 @@ struct VoiceEntry
     bool operator==(const VoiceEntry& o) const
     {
         return name == o.name && isShown == o.isShown && volume == o.volume
-               && sharesStaff == o.sharesStaff && instrument == o.instrument;
+               && sharesStaff == o.sharesStaff && instrument == o.instrument
+               && showsFingerings == o.showsFingerings;
     }
 };
 
@@ -846,3 +859,11 @@ std::vector<std::vector<std::size_t>> beamGroups(const Score& score, const Measu
 /// @param score The score.
 /// @return The measures. The last one has free space in every voice.
 std::vector<Measure> buildMeasures(const Score& score);
+
+/// @brief Finds the fingering to write above a note.
+/// @param score The score.
+/// @param voice Index of the voice.
+/// @param event Index of the event.
+/// @return See fingeringOf(). Empty if the voice shows none, and for rests, chords and notes that
+///         are tied to the one before.
+std::string fingeringAt(const Score& score, std::size_t voice, std::size_t event);

@@ -5,6 +5,7 @@
 #include <wx/button.h>
 #include <wx/checkbox.h>
 #include <wx/choice.h>
+#include <wx/panel.h>
 #include <wx/scrolwin.h>
 #include <wx/sizer.h>
 #include <wx/slider.h>
@@ -16,7 +17,8 @@
 
 namespace
 {
-constexpr int kColumns = 9; ///< Show, name, instrument, staff, volume, percent, up, down and remove.
+/// Show, name, instrument, fingerings, staff, volume, percent, up, down and remove.
+constexpr int kColumns = 10;
 } // namespace
 
 VoicesDialog::VoicesDialog(wxWindow* parent, const std::vector<Voice>& voices, int current)
@@ -107,6 +109,13 @@ void VoicesDialog::addRow(std::size_t row)
     instrument->SetColumns(1);
     instrument->SetSelection(static_cast<int>(entry.instrument));
     instrument->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) { updateStaves(); });
+    // Windows shows no tooltip for a disabled control, but the one of the panel behind it.
+    auto* panel = new wxPanel(m_list);
+    auto* fingerings = new wxCheckBox(panel, wxID_ANY, "Fingerings");
+    fingerings->SetValue(entry.showsFingerings);
+    auto* panelSizer = new wxBoxSizer(wxHORIZONTAL);
+    panelSizer->Add(fingerings);
+    panel->SetSizer(panelSizer);
     auto* shares = new wxCheckBox(m_list, wxID_ANY, "On staff above");
     shares->SetToolTip("Write this voice on the same staff as the one above it");
     shares->SetValue(entry.sharesStaff);
@@ -169,6 +178,7 @@ void VoicesDialog::addRow(std::size_t row)
     m_grid->Add(box, 0, wxALIGN_CENTRE_VERTICAL);
     m_grid->Add(field, 0, wxEXPAND);
     m_grid->Add(instrument, 0, wxALIGN_CENTRE_VERTICAL);
+    m_grid->Add(panel, 0, wxALIGN_CENTRE_VERTICAL);
     m_grid->Add(shares, 0, wxALIGN_CENTRE_VERTICAL);
     m_grid->Add(volume, 0, wxALIGN_CENTRE_VERTICAL);
     m_grid->Add(percent, 0, wxALIGN_CENTRE_VERTICAL);
@@ -179,6 +189,7 @@ void VoicesDialog::addRow(std::size_t row)
     m_shares.push_back(shares);
     m_fields.push_back(field);
     m_instruments.push_back(instrument);
+    m_fingerings.push_back(fingerings);
     m_volumes.push_back(volume);
 }
 
@@ -189,6 +200,7 @@ void VoicesDialog::fill(int focused)
     m_shares.clear();
     m_fields.clear();
     m_instruments.clear();
+    m_fingerings.clear();
     m_volumes.clear();
     for (std::size_t row = 0; row < m_plan.size(); ++row)
         addRow(row);
@@ -228,6 +240,19 @@ void VoicesDialog::updateStaves()
         m_instruments[v]->Enable(isFree);
         if (!isFree)
             m_instruments[v]->SetSelection(m_instruments[v - 1]->GetSelection());
+
+        wxCheckBox* fingerings = m_fingerings[v];
+        const bool canShow =
+            hasFingerings(static_cast<InstrumentKind>(m_instruments[v]->GetSelection()));
+        fingerings->Enable(canShow);
+        if (!canShow)
+            fingerings->SetValue(false);
+        const wxString tip =
+            canShow ? wxString("Write above each note which valves to press")
+                    : wxString::FromUTF8("Fingerings can only be shown for a trumpet, cornet or "
+                                         "flugelhorn in B♭");
+        fingerings->SetToolTip(tip);
+        fingerings->GetParent()->SetToolTip(tip);
     }
 }
 
@@ -267,6 +292,7 @@ void VoicesDialog::collect()
         entry.volume = m_volumes[v]->GetValue();
         entry.sharesStaff = m_shares[v]->GetValue();
         entry.instrument = static_cast<InstrumentKind>(m_instruments[v]->GetSelection());
+        entry.showsFingerings = m_fingerings[v]->GetValue();
     }
 }
 

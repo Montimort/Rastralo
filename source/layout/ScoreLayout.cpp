@@ -105,6 +105,21 @@ double textWidth(const std::string& text, double size)
     return width * size;
 }
 
+constexpr double kFingeringSize = 1.6 * kSpace; ///< Font size of fingerings.
+constexpr double kFingeringRow = 1.8 * kSpace;  ///< Height of a line of fingerings.
+constexpr double kFingeringGap = 1.1 * kSpace;  ///< Least space between two fingerings.
+
+/// @brief Calculates the space for a fingering.
+/// @param text The fingering, see fingeringOf().
+/// @return The width; fonts with wider digits are drawn smaller.
+double fingeringWidth(const std::string& text)
+{
+    double width = 0;
+    for (const char c : text)
+        width += c == ' ' ? 0.25 : 0.52;
+    return width * kFingeringSize;
+}
+
 /// @brief Finds the pitch on the lowest staff line.
 /// @param clef The clef of the staff.
 /// @return Diatonic position, see Pitch::step.
@@ -239,12 +254,17 @@ std::vector<Column> buildColumns(const Score& score, const Measure& measure, std
         column.clefs = mostClefs(score, start + previous + 1, start + parts[begin].tick + 1);
         bool dotted = false;
         double shift = 0;
+        double fingering = 0; // the widest one
         for (; column.end < parts.size() && parts[column.end].tick == parts[begin].tick;
              ++column.end)
         {
             const Part& part = parts[column.end];
             double accidentals = accidentalSpace(part);
             dotted = dotted || part.value.dotted;
+            if (!part.continuation)
+                fingering = std::max(
+                    fingering, fingeringWidth(fingeringAt(
+                                   score, static_cast<std::size_t>(part.voice), part.event)));
             // The upper voice comes first.
             const Part* upper = column.end > begin ? &parts[column.end - 1] : nullptr;
             if (part.side == Side::Lower && upper && upper->side == Side::Upper
@@ -274,6 +294,10 @@ std::vector<Column> buildColumns(const Score& score, const Measure& measure, std
             spaces = 3.0;
         spaces += dotted ? 0.7 : 0.0;
         column.notes = spaces * kSpace + shift;
+        // The next one may be the widest.
+        if (fingering > 0)
+            column.notes = std::max(
+                column.notes, (fingering + fingeringWidth("1 2 3")) / 2 + kFingeringGap + shift);
 
         begin = column.end;
         columns.push_back(column);
@@ -882,6 +906,8 @@ std::vector<ScoreLayout::StaffNeeds> ScoreLayout::staffNeeds(const System& syste
     const auto needsTop = [&](int voice, double top) {
         result[voice].above = std::max(result[voice].above, -top - 6 * kSpace);
     };
+    for (const PlacedFingering& fingering : system.fingerings)
+        needsTop(fingering.voice, fingering.y - kFingeringRow / 2);
     for (const PlacedFermata& fermata : system.fermatas)
         needsTop(fermata.voice, fermata.y - kFermataHeight);
     for (const PlacedText& text : system.texts)
@@ -1056,6 +1082,7 @@ ScoreLayout::ScoreLayout(const Score& score, double width, Purpose purpose)
             system.signatures.back().right += x;
         }
         placeSlurs(system, slurs);
+        placeFingerings(system);
         placeAnnotations(system);
         const double signTexts = placeSigns(system);
         placeEndings(system);
@@ -1979,6 +2006,12 @@ double ScoreLayout::freeAbove(const System& system, int voice, double left, doub
                 const double x = std::clamp(left + (right - left) * i / 8, slur.left, slur.right);
                 top = std::min(top, slur.yAt(x) - 0.3 * kSpace);
             }
+    for (const PlacedFingering& fingering : system.fingerings)
+    {
+        const double half = fingeringWidth(fingering.text) / 2;
+        if (isSameStaff(fingering.voice, voice) && overlaps(fingering.x - half, fingering.x + half))
+            top = std::min(top, fingering.y - kFingeringRow / 2);
+    }
     for (const PlacedFermata& fermata : system.fermatas)
         if (isSameStaff(fermata.voice, voice)
             && overlaps(fermata.x - kFermataWidth / 2, fermata.x + kFermataWidth / 2))
@@ -1988,6 +2021,36 @@ double ScoreLayout::freeAbove(const System& system, int voice, double left, doub
             && overlaps(text.left, text.left + text.width))
             top = std::min(top, text.y - kTextRow / 2);
     return top;
+}
+
+void ScoreLayout::placeFingerings(System& system) const
+{
+    // Of two voices on a staff, the line of the upper one is above that of the lower one.
+    std::optional<double> below; // the line of the voice below on the same staff
+    for (std::size_t v = m_score.voices.size(); v-- > 0;)
+    {
+        const int voice = static_cast<int>(v);
+        std::vector<PlacedFingering> line;
+        double y = below ? *below - kFingeringRow : 0;
+        for (const PlacedPart& placed : system.parts)
+        {
+            if (placed.part.voice != voice || placed.part.continuation)
+                continue;
+            const std::string text = fingeringAt(m_score, v, placed.part.event);
+            if (text.empty())
+                continue;
+            const double half = fingeringWidth(text) / 2;
+            y = std::min(y, freeAbove(system, voice, placed.x - half, placed.x + half)
+                                - 0.3 * kSpace - kFingeringRow / 2);
+            line.push_back({text, voice, placed.part.event, placed.x, 0});
+        }
+        for (PlacedFingering& fingering : line)
+            fingering.y = y;
+        system.fingerings.insert(system.fingerings.end(), line.begin(), line.end());
+        below.reset();
+        if (!startsStaff(v) && !line.empty())
+            below = y;
+    }
 }
 
 void ScoreLayout::placeAnnotations(System& system) const
@@ -2220,6 +2283,13 @@ void ScoreLayout::drawAnnotations(wxGraphicsContext& gc, const System& system,
                  wxFontInfo().Family(wxFONTFAMILY_ROMAN).Bold(), colour);
     }
 
+    for (const PlacedFingering& fingering : system.fingerings)
+        drawText(gc, fingering.text, fingering.x,
+                 system.staffBottoms[fingering.voice] + fingering.y
+                     - kFingeringSize * kLineSpacing / 2,
+                 kFingeringSize, 0.5, fingeringWidth(fingering.text),
+                 wxFontInfo().Family(wxFONTFAMILY_ROMAN),
+                 colourOfEvent(fingering.voice, fingering.event));
     for (const PlacedFermata& fermata : system.fermatas)
     {
         glyphs::setColour(gc, colourOfEvent(fermata.voice, fermata.event), kSpace);

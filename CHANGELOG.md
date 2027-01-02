@@ -4,10 +4,13 @@
 
 ## v1.0.0
 
+**This version is still under development and has not been released yet.** The changes below are already implemented; more will follow.
+
 ### New
 
 - **Transposing instruments:** choose an instrument such as a trumpet in B♭, a horn in F or an alto saxophone for each voice under **Edit voices**. The notes stay as the player reads them, sound at the right pitch, and each staff has its own key signature.
 - **Concert pitch:** this button on the Score tab shows all voices as they sound. It also turns a melody for the piano into a part for a trumpet; the help describes how.
+- **Fingerings:** for a trumpet, cornet or flugelhorn in B♭, the valves to press can stand above the notes. Tick **Fingerings** for the voice under **Edit voices**.
 - **MusicXML:** instruments are saved, and also read from files of other programs.
 
 ### Fixed

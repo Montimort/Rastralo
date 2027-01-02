@@ -52,7 +52,7 @@ private:
     void addRow(std::size_t row);
 
     /// @brief Allows only those voices to share a staff that have a free place above them. They
-    ///        get the instrument of the upper one.
+    ///        get the instrument of the upper one. Fingerings depend on the instrument.
     void updateStaves();
 
     /// @brief Puts the rows into another order. Voices that share a staff stay together.
@@ -70,5 +70,6 @@ private:
     std::vector<wxCheckBox*> m_shares;     ///< Whether each voice is on the staff above.
     std::vector<wxTextCtrl*> m_fields;     ///< The field for the name of each voice.
     std::vector<wxChoice*> m_instruments;  ///< The instrument of each voice, by InstrumentKind.
+    std::vector<wxCheckBox*> m_fingerings; ///< Whether each voice shows fingerings.
     std::vector<wxSlider*> m_volumes;      ///< The volume of each voice, in percent.
 };

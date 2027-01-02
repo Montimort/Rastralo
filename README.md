@@ -65,6 +65,7 @@ list of installed apps in the Windows settings. Its name there contains the vers
 - Key signatures, up to seven sharps or flats; moving the whole score to another key
 - Time signatures 4/4, 3/4, 2/4 and 6/8; upbeats
 - Transposing instruments, such as a trumpet in B♭, and a switch to concert pitch
+- Fingerings above the notes for trumpet, cornet and flugelhorn
 - Changes of the time signature, key signature or clef within a piece
 - Tempo marks at any note
 - Loudness, crescendo and decrescendo

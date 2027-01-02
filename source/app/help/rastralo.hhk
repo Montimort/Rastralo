@@ -13,6 +13,7 @@
   <li><object type="text/sitemap"><param name="Name" value="Clef"><param name="Local" value="voices.html#clef"></object>
   <li><object type="text/sitemap"><param name="Name" value="Coda, D.S. and D.C."><param name="Local" value="markings.html#jumps"></object>
   <li><object type="text/sitemap"><param name="Name" value="Concert pitch"><param name="Local" value="voices.html#concert-pitch"></object>
+  <li><object type="text/sitemap"><param name="Name" value="Fingerings"><param name="Local" value="voices.html#fingerings"></object>
   <li><object type="text/sitemap"><param name="Name" value="Copy, cut and paste"><param name="Local" value="notes.html#several-notes-at-once"></object>
   <li><object type="text/sitemap"><param name="Name" value="Crescendo"><param name="Local" value="markings.html#loudness"></object>
   <li><object type="text/sitemap"><param name="Name" value="Demos"><param name="Local" value="files.html#demos"></object>
