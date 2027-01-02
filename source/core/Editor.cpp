@@ -13,13 +13,12 @@ namespace
 constexpr int kLowestKey = 21;   ///< MIDI number of the lowest key of a piano.
 constexpr int kHighestKey = 108; ///< MIDI number of the highest key of a piano.
 
-/// @brief Defines the order of the pitches in a chord.
-/// @param a The first pitch.
-/// @param b The second pitch.
-/// @return True if the first one is written lower, or equally high with a lower alteration.
-bool isLower(const Pitch& a, const Pitch& b)
+/// @brief Tells whether a piano has a key.
+/// @param midi MIDI number of the key.
+/// @return True if it is between the lowest and the highest one.
+constexpr bool isOnPiano(int midi)
 {
-    return std::pair(a.step, a.alter) < std::pair(b.step, b.alter);
+    return midi >= kLowestKey && midi <= kHighestKey;
 }
 
 /// @brief Lets an event take over the text and fermata of rests that it replaces.
@@ -245,45 +244,6 @@ void moveChanges(T& first, std::map<int, T>& changes, int delta)
         setValueAt(first, changes, measure + delta, value);
 }
 
-/// @brief Writes the notes of a voice in another way or moves them.
-///
-/// Notes that are tied stay the same pitch: the first one decides.
-/// @param events The events of the voice.
-/// @param change Gets a pitch and the start of its event in ticks, and returns the new pitch, or
-///               nothing for a note that is left alone, even if this separates it from a tie.
-void changePitches(std::vector<Event>& events,
-                   const std::function<std::optional<Pitch>(const Pitch&, int)>& change)
-{
-    std::vector<std::pair<Pitch, Pitch>> held; // tied to the event, before and after the change
-    int time = 0;
-    for (Event& event : events)
-    {
-        std::vector<std::pair<Pitch, Pitch>> next;
-        std::vector<Pitch> ties;
-        for (Pitch& pitch : event.pitches)
-        {
-            const bool isTied =
-                std::find(event.ties.begin(), event.ties.end(), pitch) != event.ties.end();
-            if (std::optional<Pitch> changed = change(pitch, time))
-            {
-                for (const auto& [before, after] : held)
-                    if (before == pitch)
-                        changed = after;
-                if (isTied)
-                    next.emplace_back(pitch, *changed);
-                pitch = *changed;
-            }
-            if (isTied)
-                ties.push_back(pitch);
-        }
-        std::sort(event.pitches.begin(), event.pitches.end(), isLower);
-        std::sort(ties.begin(), ties.end(), isLower);
-        event.ties = std::move(ties);
-        held = std::move(next);
-        time += event.value.ticks();
-    }
-}
-
 /// @brief Tells whether a note can be made part of a triplet.
 /// @param event The event.
 /// @return False for whole notes, and if it is in a triplet already.
@@ -388,6 +348,7 @@ void Editor::addSecondVoice()
     added.clef = m_state.score.voices[m_state.voice].clef;
     added.clefChanges = m_state.score.voices[m_state.voice].clefChanges;
     added.entry.sharesStaff = true;
+    added.entry.instrument = m_state.score.voices[m_state.voice].entry.instrument;
     m_state.others.clear(); // the voices below are at other places now
     m_state.corner.reset();
     m_state.score.voices.insert(m_state.score.voices.begin() + m_state.voice + 1,
@@ -763,7 +724,9 @@ void Editor::moveCursor(int delta)
 
 void Editor::pressKey(int midi)
 {
-    enterPitch(inputKey().spell(midi, m_input.preferFlats));
+    if (canHave(m_state.voice, midi + m_state.score.transpositionOf(
+                                   static_cast<std::size_t>(m_state.voice)).semitones))
+        enterPitch(inputKey().spell(midi, m_input.preferFlats));
 }
 
 int Editor::inputTime() const
@@ -777,7 +740,28 @@ int Editor::inputTime() const
 
 KeySignature Editor::inputKey() const
 {
-    return m_state.score.keyAt(m_state.score.measureAt(inputTime()));
+    return shownKeyAt(m_state.score.measureAt(inputTime()));
+}
+
+KeySignature Editor::shownKeyAt(int measure) const
+{
+    return m_state.score.voiceKeyAt(static_cast<std::size_t>(m_state.voice), measure);
+}
+
+bool Editor::canHave(int voice, int midi) const
+{
+    constexpr int kLowestWritten = 12; // C0; MusicXML has no octaves below
+    const InstrumentKind kind = m_state.score.voices[voice].entry.instrument;
+    return isOnPiano(midi) && midi - infoOf(kind).semitones >= kLowestWritten;
+}
+
+void Editor::setConcertPitch(bool isSet)
+{
+    if (isSet == m_state.score.isConcertPitch)
+        return;
+    checkpoint();
+    ::setConcertPitch(m_state.score, isSet);
+    notify();
 }
 
 int Editor::referenceStep() const
@@ -798,10 +782,9 @@ void Editor::pressLetter(int letter)
     // From three steps below the reference to three above it, each letter occurs once.
     const int lowest = referenceStep() - 3;
     Pitch pitch{lowest + (letter - lowest % 7 + 7) % 7, inputKey().alterOf(letter)};
-    if (pitch.midi() < kLowestKey)
-        pitch.step += 7;
-    else if (pitch.midi() > kHighestKey)
-        pitch.step -= 7;
+    const int sound = m_state.score.soundOf(static_cast<std::size_t>(m_state.voice), pitch);
+    if (!canHave(m_state.voice, sound))
+        pitch.step += sound > kHighestKey ? -7 : 7;
     const int revision = m_lastRevision;
     enterPitch(pitch);
     m_typedLetter = TypedLetter{letter, pitch.alter, m_lastRevision != revision};
@@ -813,7 +796,9 @@ bool Editor::pressOctave(int octave)
         return false;
     const TypedLetter typed = *m_typedLetter;
     const Pitch pitch{octave * 7 + typed.letter, typed.alter};
-    if (octave < 0 || pitch.midi() < kLowestKey || pitch.midi() > kHighestKey)
+    if (octave < 0
+        || !canHave(m_state.voice,
+                    m_state.score.soundOf(static_cast<std::size_t>(m_state.voice), pitch)))
         return false;
 
     // Start again from before the letter, which may also have removed a note from a chord.
@@ -862,7 +847,7 @@ void Editor::enterPitch(const Pitch& pitch)
     if (same == pitches.end())
     {
         pitches.push_back(pitch);
-        std::sort(pitches.begin(), pitches.end(), isLower);
+        std::sort(pitches.begin(), pitches.end());
     }
     else
     {
@@ -895,14 +880,16 @@ void Editor::transpose(int semitones)
     for (const auto& [voice, range] : currentVoices())
         for (std::size_t i = range.first; i <= range.last; ++i)
             for (const Pitch& pitch : m_state.score.voices[voice].events[i].pitches)
-                if (const int midi = pitch.midi() + semitones;
-                    midi < kLowestKey || midi > kHighestKey)
+                if (!canHave(voice,
+                             m_state.score.soundOf(static_cast<std::size_t>(voice), pitch)
+                                 + semitones))
                     return;
 
     checkpoint();
     const Score& score = m_state.score;
     for (const auto& [voice, range] : currentVoices())
     {
+        const auto voiceIndex = static_cast<std::size_t>(voice);
         const int start = timeOf(voice, range.first);
         const int end = timeOf(voice, range.last + 1);
         const auto move = [&](const Pitch& pitch, int time) -> std::optional<Pitch> {
@@ -910,7 +897,7 @@ void Editor::transpose(int semitones)
                 return std::nullopt;
             if (semitones % 12 == 0)
                 return Pitch{pitch.step + semitones / 12 * 7, pitch.alter}; // keeps its accidental
-            return score.keyAt(score.measureAt(time))
+            return score.voiceKeyAt(voiceIndex, score.measureAt(time))
                 .spell(pitch.midi() + semitones, m_input.preferFlats);
         };
         changePitches(m_state.score.voices[voice].events, move);
@@ -1308,7 +1295,8 @@ void Editor::copy()
             }
         }
         m_clipboard.push_back({rowOf(voice) - rowOf(selected.front().voice),
-                               timeOf(voice, first), std::move(copied)});
+                               timeOf(voice, first), std::move(copied),
+                               m_state.score.transpositionOf(static_cast<std::size_t>(voice)).kind});
     }
     const auto earliest = std::min_element(
         m_clipboard.begin(), m_clipboard.end(),
@@ -1347,10 +1335,20 @@ int Editor::paste()
     for (const Excerpt& excerpt : m_clipboard)
     {
         const std::size_t row = top + static_cast<std::size_t>(excerpt.row);
-        if (row < shown.size())
-            replaceFrom(shown[row], start + excerpt.offset, excerpt.events);
-        else
+        if (row >= shown.size())
+        {
             ++leftOut;
+            continue;
+        }
+        const InstrumentInfo& instrument =
+            m_state.score.transpositionOf(static_cast<std::size_t>(shown[row]));
+        std::vector<Event> events = excerpt.events;
+        changePitches(events, [&](const Pitch& pitch, int time) {
+            const int measure = m_state.score.measureAt(start + excerpt.offset + time);
+            return writtenFor(pitch, infoOf(excerpt.instrument), instrument,
+                              m_state.score.keyAt(measure));
+        });
+        replaceFrom(shown[row], start + excerpt.offset, events);
     }
     int end = start + m_clipboard.front().offset;
     for (const Event& event : m_clipboard.front().events)
@@ -1723,6 +1721,21 @@ std::vector<VoiceEntry> Editor::voiceEntries() const
     return entriesOf(m_state.score.voices);
 }
 
+void Editor::keepStaffKey(InstrumentKind before)
+{
+    Score& score = m_state.score;
+    if (score.isConcertPitch || score.voices.size() != 1)
+        return;
+    const InstrumentInfo& from = infoOf(before);
+    const InstrumentInfo& to = score.transpositionOf(0);
+    if (from.semitones == to.semitones)
+        return;
+    score.key = to.concertKey(from.writtenKey(score.key));
+    for (auto& [measure, key] : score.keyChanges)
+        key = to.concertKey(from.writtenKey(key));
+    tidyChanges(score);
+}
+
 void Editor::setVoices(const std::vector<VoicePlan>& plan)
 {
     const int count = static_cast<int>(m_state.score.voices.size());
@@ -1761,6 +1774,8 @@ void Editor::setVoices(const std::vector<VoicePlan>& plan)
     checkpoint();
     std::vector<Voice> voices;
     voices.reserve(plan.size());
+    std::vector<InstrumentKind> instruments; // the earlier ones
+    instruments.reserve(plan.size());
     int active = -1;
     for (const VoicePlan& voice : plan)
     {
@@ -1768,10 +1783,12 @@ void Editor::setVoices(const std::vector<VoicePlan>& plan)
             active = static_cast<int>(voices.size());
         const auto from = static_cast<std::size_t>(voice.from);
         voices.push_back(voice.from < 0 ? Voice{Clef::Bass, {}} : m_state.score.voices[from]);
+        instruments.push_back(voices.back().entry.instrument);
         voices.back().entry = entries[voices.size() - 1];
     }
     tidyStaves(voices); // for the clefs
     m_state.score.voices = std::move(voices);
+    keepStaffKey(instruments.front());
     // The voices at the other places are different ones now.
     m_state.others.clear();
     m_state.corner.reset();
@@ -1789,9 +1806,11 @@ void Editor::setVoiceEntries(const std::vector<VoiceEntry>& entries)
         return;
     const int time = cursorTime();
     checkpoint();
+    const InstrumentKind before = voices.front().entry.instrument;
     for (std::size_t v = 0; v < voices.size(); ++v)
         voices[v].entry = entries[v];
     tidyStaves(voices);
+    keepStaffKey(before);
     std::vector<VoiceSelection>& others = m_state.others;
     others.erase(std::remove_if(others.begin(), others.end(),
                                 [&](const VoiceSelection& s) {
@@ -1891,8 +1910,9 @@ void Editor::setKey(KeySignature key, Extent extent)
     Score& score = m_state.score;
     const int here = changeMeasure();
     const int first = extent == Extent::FromHere ? here : sectionStart(score.keyChanges, here);
-    if (key == score.keyAt(first) || std::abs(key.fifths) > KeySignature::kMax)
+    if (key == shownKeyAt(first) || std::abs(key.fifths) > KeySignature::kMax)
         return;
+    key = score.transpositionOf(static_cast<std::size_t>(m_state.voice)).concertKey(key);
     checkpoint();
     const int start = score.measureStart(first);
     const auto next = score.keyChanges.upper_bound(first);
@@ -1901,44 +1921,36 @@ void Editor::setKey(KeySignature key, Extent extent)
                                        : std::optional(score.measureStart(next->first));
     setValueAt(score.key, score.keyChanges, first, key);
     tidyChanges(score);
-    for (Voice& voice : score.voices)
-        changePitches(voice.events, [&](const Pitch& pitch, int time) {
+    for (std::size_t v = 0; v < score.voices.size(); ++v)
+    {
+        const KeySignature staffKey = score.transpositionOf(v).writtenKey(key);
+        changePitches(score.voices[v].events, [&](const Pitch& pitch, int time) {
             if (time < start || (end && time >= *end))
                 return pitch;
             // Other notes keep the accidental that was chosen for them.
-            const Pitch written = key.spell(pitch.midi(), pitch.alter < 0);
-            return written.alter == key.alterOf(written.step) ? written : pitch;
+            const Pitch written = staffKey.spell(pitch.midi(), pitch.alter < 0);
+            return written.alter == staffKey.alterOf(written.step) ? written : pitch;
         });
-    if (key.fifths != 0)
-        m_input.preferFlats = key.fifths < 0;
+    }
+    if (const int fifths = shownKeyAt(first).fifths; fifths != 0)
+        m_input.preferFlats = fifths < 0;
     notify();
 }
 
 bool Editor::transposeTo(KeySignature key, bool isUp)
 {
     Score& score = m_state.score;
-    if (key == score.key || std::abs(key.fifths) > KeySignature::kMax)
+    if (key == shownKeyAt(0) || std::abs(key.fifths) > KeySignature::kMax)
         return true;
+    key = score.transpositionOf(static_cast<std::size_t>(m_state.voice)).concertKey(key);
 
     int semitones = score.key.semitonesUpTo(key);
     if (!isUp && semitones > 0)
         semitones -= 12;
-    // A fifth has four steps, and seven steps are an octave. Of the distances in steps that this
-    // allows, the right one is the closest to the distance in semitones.
-    const auto stepsBetween = [semitones](KeySignature from, KeySignature to) {
-        int steps = (to.fifths - from.fifths) * 4 % 7;
-        while (12 * steps - 7 * semitones > 42)
-            steps -= 7;
-        while (12 * steps - 7 * semitones < -42)
-            steps += 7;
-        return steps;
-    };
-
-    for (const Voice& voice : score.voices)
-        for (const Event& event : voice.events)
+    for (std::size_t v = 0; v < score.voices.size(); ++v)
+        for (const Event& event : score.voices[v].events)
             for (const Pitch& pitch : event.pitches)
-                if (const int midi = pitch.midi() + semitones;
-                    midi < kLowestKey || midi > kHighestKey)
+                if (!canHave(static_cast<int>(v), score.soundOf(v, pitch) + semitones))
                     return false;
 
     checkpoint();
@@ -1948,26 +1960,19 @@ bool Editor::transposeTo(KeySignature key, bool isUp)
     const int distance = key.fifths - score.key.fifths;
     score.key = key;
     for (auto& [measure, changed] : score.keyChanges)
+        changed = changed.movedBy(distance);
+    for (std::size_t v = 0; v < score.voices.size(); ++v)
     {
-        // Too many sharps are written as flats, which sound the same, and the other way round.
-        changed.fifths += distance;
-        if (changed.fifths > KeySignature::kMax)
-            changed.fifths -= 12;
-        else if (changed.fifths < -KeySignature::kMax)
-            changed.fifths += 12;
-    }
-    for (Voice& voice : score.voices)
-        changePitches(voice.events, [&](const Pitch& pitch, int time) {
+        const InstrumentInfo& instrument = score.transpositionOf(v);
+        changePitches(score.voices[v].events, [&](const Pitch& pitch, int time) {
             const int measure = score.measureAt(time);
-            const KeySignature to = score.keyAt(measure);
-            const int midi = pitch.midi() + semitones;
-            Pitch moved{pitch.step + stepsBetween(before.keyAt(measure), to), 0};
-            moved.alter = midi - moved.midi();
-            return std::abs(moved.alter) <= 1 ? moved : to.spell(midi, moved.alter < 0);
+            return movedPitch(pitch, semitones, instrument.writtenKey(before.keyAt(measure)),
+                              score.voiceKeyAt(v, measure));
         });
+    }
     tidyChanges(score);
-    if (key.fifths != 0)
-        m_input.preferFlats = key.fifths < 0;
+    if (const int fifths = shownKeyAt(0).fifths; fifths != 0)
+        m_input.preferFlats = fifths < 0;
     notify();
     return true;
 }

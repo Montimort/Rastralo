@@ -64,6 +64,7 @@ list of installed apps in the Windows settings. Its name there contains the vers
 - A volume for each voice, for example to hear one above the others
 - Key signatures, up to seven sharps or flats; moving the whole score to another key
 - Time signatures 4/4, 3/4, 2/4 and 6/8; upbeats
+- Transposing instruments, such as a trumpet in B♭, and a switch to concert pitch
 - Changes of the time signature, key signature or clef within a piece
 - Tempo marks at any note
 - Loudness, crescendo and decrescendo
@@ -100,7 +101,7 @@ These are not possible yet:
 
 - Time signatures other than 4/4, 3/4, 2/4 and 6/8
 - Lyrics, chord symbols, grace notes, and ornaments such as trills
-- Alto and tenor clefs, and transposing instruments
+- Alto and tenor clefs
 - Playing with other sounds than the piano
 - Entering notes with a MIDI keyboard, and export as MIDI
 

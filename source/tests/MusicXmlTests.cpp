@@ -75,6 +75,7 @@ static bool sameVoices(const Score& a, const Score& b)
     if (!(a.time == b.time) || a.upbeat != b.upbeat || !(a.key == b.key)
         || a.timeChanges != b.timeChanges || a.keyChanges != b.keyChanges
         || !(a.paper == b.paper) || !(a.heading == b.heading)
+        || a.isConcertPitch != b.isConcertPitch
         || a.marks != b.marks || a.markTexts != b.markTexts || a.tempos != b.tempos
                || a.voices.size() != b.voices.size())
         return false;
@@ -942,6 +943,117 @@ TEST(MusicXmlTest, Demos)
     }
 }
 
+/// @brief Creates a small score that uses most of what a voice and the signatures can have.
+/// @return Two bars for a violin, and for two voices that share a staff and are hidden.
+static Score smallScore()
+{
+    Score score;
+    score.key = {-2};
+    score.keyChanges = {{1, {2}}};
+    score.time = {2, 4};
+    score.voices.resize(3);
+    score.voices[0].events = {{{{31, 1}}, {2}}, {{{28, 1}, {33, 0}}, {2}}};
+    score.voices[0].entry = {"Violin"};
+    score.voices[1].events = {{{{22, 0}}, {2}}, {{}, {2}}};
+    score.voices[1].clef = Clef::Bass;
+    score.voices[1].entry = {"Cello", false, 50};
+    score.voices[2].events = {{{{20, -1}}, {2}}};
+    score.voices[2].entry = {"Bass", false, 40, true};
+    tidyStaves(score.voices);
+    return score;
+}
+
+TEST(MusicXmlTest, WithoutInstrumentsNothingChanges)
+{
+    // Exactly what version 0.2.0 wrote.
+    EXPECT_EQ(musicxml::toXml(smallScore()), R"xml(<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">
+<score-partwise version="4.0">
+  <identification><encoding><software>Rastralo</software></encoding><miscellaneous><miscellaneous-field name="rastralo-second-voice">P2 no 40 Bass</miscellaneous-field></miscellaneous></identification>
+  <defaults>
+    <scaling><millimeters>7.0556</millimeters><tenths>40</tenths></scaling>
+    <page-layout><page-height>1683.7795</page-height><page-width>1190.5512</page-width></page-layout>
+  </defaults>
+  <part-list>
+    <score-part id="P1"><part-name print-object="yes">Violin</part-name></score-part>
+    <score-part id="P2"><part-name print-object="yes">Cello</part-name><score-instrument id="P2-I1"><instrument-name>Piano</instrument-name></score-instrument><midi-instrument id="P2-I1"><volume>50</volume></midi-instrument></score-part>
+  </part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes>
+        <divisions>48</divisions>
+        <key><fifths>-2</fifths></key>
+        <time><beats>2</beats><beat-type>4</beat-type></time>
+        <clef><sign>G</sign><line>2</line></clef>
+      </attributes>
+      <note>
+        <pitch><step>F</step><alter>1</alter><octave>4</octave></pitch>
+        <duration>96</duration>
+        <voice>1</voice>
+        <type>half</type>
+        <accidental>sharp</accidental>
+      </note>
+    </measure>
+    <measure number="2">
+      <attributes>
+        <key><fifths>2</fifths></key>
+      </attributes>
+      <note>
+        <pitch><step>C</step><alter>1</alter><octave>4</octave></pitch>
+        <duration>96</duration>
+        <voice>1</voice>
+        <type>half</type>
+      </note>
+      <note>
+        <chord/>
+        <pitch><step>A</step><octave>4</octave></pitch>
+        <duration>96</duration>
+        <voice>1</voice>
+        <type>half</type>
+      </note>
+    </measure>
+  </part>
+  <part id="P2">
+    <measure number="1">
+      <attributes>
+        <divisions>48</divisions>
+        <key><fifths>-2</fifths></key>
+        <time><beats>2</beats><beat-type>4</beat-type></time>
+        <clef><sign>F</sign><line>4</line></clef>
+        <staff-details print-object="no"/>
+      </attributes>
+      <note>
+        <pitch><step>D</step><octave>3</octave></pitch>
+        <duration>96</duration>
+        <voice>1</voice>
+        <type>half</type>
+      </note>
+      <backup><duration>96</duration></backup>
+      <note>
+        <pitch><step>B</step><alter>-1</alter><octave>2</octave></pitch>
+        <duration>96</duration>
+        <voice>2</voice>
+        <type>half</type>
+      </note>
+    </measure>
+    <measure number="2">
+      <attributes>
+        <key><fifths>2</fifths></key>
+      </attributes>
+      <note>
+        <rest/>
+        <duration>96</duration>
+        <voice>1</voice>
+        <type>half</type>
+      </note>
+      <backup><duration>96</duration></backup>
+      <forward><duration>96</duration></forward>
+    </measure>
+  </part>
+</score-partwise>
+)xml");
+}
+
 TEST(MusicXmlTest, BadFiles)
 {
     const std::string badNote = document("<part id='P1'><measure number='1'>" + note("X4", 1)
@@ -1226,4 +1338,135 @@ TEST(MusicXmlTest, ChangesInForeignFiles)
     EXPECT_EQ(irregular.warnings.size(), 1u);
     EXPECT_EQ(irregular.score.timeChanges, (Times{{2, {3, 4}}}));
     EXPECT_EQ(irregular.score.duration(), 13 * 48); // nothing is lost
+}
+
+TEST(MusicXmlTest, Instruments)
+{
+    Score score = smallScore();
+    score.voices.resize(4); // the last one stays empty
+    for (const InstrumentInfo& info : allInstruments())
+    {
+        SCOPED_TRACE(info.name);
+        for (const std::size_t v : {1u, 3u})
+            score.voices[v].entry.instrument = info.kind;
+        tidyStaves(score.voices);
+        for (const bool isConcertPitch : {false, true})
+        {
+            Score saved = score;
+            setConcertPitch(saved, isConcertPitch);
+            const auto result = loadText(musicxml::toXml(saved));
+            EXPECT_TRUE(result.warnings.empty());
+            EXPECT_TRUE(sameVoices(result.score, saved));
+        }
+    }
+
+    score.voices[1].entry.instrument = InstrumentKind::TenorSaxophone;
+    score.voices[3].entry.instrument = InstrumentKind::AsWritten;
+    const std::string xml = musicxml::toXml(score);
+    EXPECT_EQ(count(xml, "<transpose><diatonic>-1</diatonic><chromatic>-2</chromatic>"
+                         "<octave-change>-1</octave-change></transpose>"), 1);
+    EXPECT_EQ(count(xml, "<instrument-name>Tenor saxophone</instrument-name>"
+                         "<instrument-sound>wind.reed.saxophone.tenor</instrument-sound>"), 1);
+    // Other programs get the written notes in any case.
+    Score concert = score;
+    setConcertPitch(concert, true);
+    EXPECT_EQ(count(musicxml::toXml(concert), "<fifths>0</fifths>"),
+              count(xml, "<fifths>0</fifths>"));
+}
+
+TEST(MusicXmlTest, NotesBelowAllOctaves)
+{
+    Score score;
+    score.voices[0].events = {{{{-2, 0}}, {1}}, {{{75, 0}}, {1}}};
+    const auto result = loadText(musicxml::toXml(score)); // can be opened
+    EXPECT_EQ(result.score.voices[0].events[0].pitches[0], (Pitch{5, 0}));
+    EXPECT_EQ(result.score.voices[0].events[1].pitches[0], (Pitch{68, 0}));
+}
+
+TEST(MusicXmlTest, InstrumentsInAllKeys)
+{
+    // F sharp and G flat major look the same for some instruments.
+    for (int fifths = -7; fifths <= 7; ++fifths)
+        for (const auto& kinds :
+             {std::pair(InstrumentKind::TrumpetBFlat, InstrumentKind::AsWritten),
+              std::pair(InstrumentKind::TrumpetBFlat, InstrumentKind::HornF),
+              std::pair(InstrumentKind::AltoSaxophone, InstrumentKind::ClarinetA)})
+        {
+            SCOPED_TRACE(testing::Message() << fifths << " fifths, " << infoOf(kinds.first).name
+                                            << " and " << infoOf(kinds.second).name);
+            Score score;
+            score.key = {fifths};
+            score.voices.resize(2);
+            score.voices[0].entry.instrument = kinds.first;
+            score.voices[1].entry.instrument = kinds.second;
+            for (Voice& voice : score.voices)
+                voice.events = {{{{35, 0}}, {1}}};
+            const auto result = loadText(musicxml::toXml(score));
+            EXPECT_TRUE(result.warnings.empty());
+            EXPECT_EQ(result.score.key.semitonesUpTo(score.key), 0);
+            for (std::size_t v = 0; v < 2; ++v)
+            {
+                EXPECT_EQ(result.score.voiceKeyAt(v, 0), score.voiceKeyAt(v, 0));
+                EXPECT_EQ(result.score.voices[v].events, score.voices[v].events);
+            }
+        }
+}
+
+TEST(MusicXmlTest, InstrumentsInForeignFiles)
+{
+    const auto attributes = [](int fifths, int chromatic, int octaves = 0) {
+        return "<attributes><key><fifths>" + std::to_string(fifths)
+               + "</fifths></key><transpose><chromatic>" + std::to_string(chromatic)
+               + "</chromatic><octave-change>" + std::to_string(octaves)
+               + "</octave-change></transpose></attributes>";
+    };
+    const auto load = [](const std::string& bars, const std::string& sound = "") {
+        return loadText(
+            "<score-partwise><part-list><score-part id='P1'><part-name>Solo</part-name><score-instrument id='I'>"
+            "<instrument-name>x</instrument-name><instrument-sound>" + sound
+            + "</instrument-sound></score-instrument></score-part></part-list><part id='P1'>" + bars
+            + "</part><part id='P2'><measure><attributes><key><fifths>-2</fifths></key>"
+              "</attributes>" + note("B4", 4) + "</measure></part></score-partwise>");
+    };
+    const auto kindOf = [](const musicxml::ImportResult& result) {
+        return result.score.voices[0].entry.instrument;
+    };
+    const auto soundsOf = [](const musicxml::ImportResult& result) {
+        std::vector<int> sounds;
+        for (const Event& event : result.score.voices[0].events)
+            if (!event.isRest())
+                sounds.push_back(result.score.soundOf(0, event.pitches[0]));
+        return sounds;
+    };
+
+    const std::string trumpet = "<measure>" + attributes(0, -2) + note("C5", 4) + "</measure>";
+    auto result = load(trumpet, "brass.trumpet");
+    EXPECT_TRUE(result.warnings.empty());
+    EXPECT_EQ(kindOf(result), InstrumentKind::TrumpetBFlat);
+    EXPECT_EQ(result.score.key, KeySignature{-2});
+    EXPECT_EQ(soundsOf(result), std::vector<int>{70});
+    EXPECT_EQ(kindOf(load(trumpet)), InstrumentKind::OtherBFlat);
+    EXPECT_EQ(kindOf(load(trumpet, "wind.reed.clarinet")), InstrumentKind::ClarinetBFlat);
+
+    const std::string octave = "<measure>" + attributes(-2, 0, -1) + note("C5", 4) + "</measure>";
+    EXPECT_EQ(kindOf(load(octave, "pluck.guitar.acoustic")), InstrumentKind::Guitar);
+    EXPECT_EQ(kindOf(load(octave)), InstrumentKind::OtherOctaveBelow);
+
+    // A horn without a key signature: the one of the other part counts.
+    result = load("<measure>" + attributes(0, -7) + note("C5", 4) + "</measure>");
+    EXPECT_EQ(result.score.key, KeySignature{-2});
+    EXPECT_EQ(result.warnings.size(), 1u);
+    EXPECT_EQ(soundsOf(result), std::vector<int>{65});
+
+    // No instrument sounds a major third lower.
+    result = load("<measure>" + attributes(2, -4) + note("C5", 4) + "</measure>");
+    EXPECT_EQ(kindOf(result), InstrumentKind::AsWritten);
+    EXPECT_EQ(result.warnings.size(), 1u);
+    EXPECT_EQ(soundsOf(result), std::vector<int>{68});
+
+    // Another instrument later on
+    result = load(trumpet + "<measure>" + attributes(-1, -3) + note("C5", 4) + "</measure>",
+                  "wind.reed.clarinet");
+    EXPECT_EQ(kindOf(result), InstrumentKind::ClarinetBFlat);
+    EXPECT_EQ(soundsOf(result), (std::vector<int>{70, 69}));
 }

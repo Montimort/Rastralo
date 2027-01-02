@@ -412,3 +412,21 @@ TEST(PlaybackTest, RepeatsWithChangesOfTime)
     EXPECT_EQ(pitches(notesOf(score, 0, {})),
               (std::vector<int>{60, 61, 62, 63, 64, 65, 66, 64, 65, 66, 67, 68}));
 }
+
+TEST(PlaybackTest, TransposingInstruments)
+{
+    Score score;
+    score.voices.resize(2);
+    score.voices[1].entry.instrument = InstrumentKind::TrumpetBFlat;
+    for (Voice& voice : score.voices)
+        voice.events = {{{{28, 0}}, {1}}};
+    const auto pitches = [&score] {
+        std::vector<int> result;
+        for (const PlannedNote& note : planPlayback(score, 0, {}).notes)
+            result.push_back(note.midi);
+        return result;
+    };
+    EXPECT_EQ(pitches(), (std::vector<int>{60, 58}));
+    setConcertPitch(score, true); // sounds the same
+    EXPECT_EQ(pitches(), (std::vector<int>{60, 58}));
+}

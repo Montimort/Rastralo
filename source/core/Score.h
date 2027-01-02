@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <functional>
 #include <map>
 #include <optional>
 #include <set>
@@ -25,6 +26,14 @@ struct Pitch
     int step = 28; ///< Diatonic position: octave * 7 + letter (C = 0), so C4 = 28.
     int alter = 0; ///< -1 flat, 0 natural, +1 sharp.
 
+    /// @brief Finds the letter.
+    /// @return From 0 for C to 6 for B.
+    int letter() const { return (step % 7 + 7) % 7; }
+
+    /// @brief Finds the octave.
+    /// @return 4 from middle C on. Notes of low instruments can sound in negative ones.
+    int octave() const { return (step - letter()) / 7; }
+
     /// @brief Finds the key of the piano.
     /// @return MIDI number, 60 for C4.
     int midi() const;
@@ -43,6 +52,14 @@ struct Pitch
     /// @param o The other pitch.
     /// @return True if equal; C sharp and D flat are not.
     bool operator==(const Pitch& o) const { return step == o.step && alter == o.alter; }
+
+    /// @brief Defines the order of the pitches in a chord.
+    /// @param o The other pitch.
+    /// @return True if this one is written lower, or equally high with a lower alteration.
+    bool operator<(const Pitch& o) const
+    {
+        return step != o.step ? step < o.step : alter < o.alter;
+    }
 };
 
 /// @brief The sharps or flats that apply to some bars, such as the two sharps of D major.
@@ -70,11 +87,30 @@ struct KeySignature
     /// @return Semitones to move notes up, from 0 to 11. To move them down, it is 12 less.
     int semitonesUpTo(const KeySignature& o) const;
 
+    /// @brief Finds the key signature after moving the music.
+    ///
+    /// Too many sharps are written as flats, which sound the same, and the other way round.
+    /// @param distance Number of sharps to add, or of flats if negative.
+    /// @return The key signature with at most #kMax sharps or flats.
+    KeySignature movedBy(int distance) const;
+
     /// @brief Compares two key signatures.
     /// @param o The other key signature.
     /// @return True if equal.
     bool operator==(const KeySignature& o) const { return fifths == o.fifths; }
 };
+
+/// @brief Moves a pitch to another key, where it keeps its role.
+///
+/// F sharp in D major becomes B flat in G flat major. A pitch that would need a double sharp or
+/// flat is written in a simpler way.
+/// @param pitch     The pitch.
+/// @param semitones How far to move it; negative to go down. The keys have to be as far apart,
+///                  not counting octaves.
+/// @param from      The key signature it is written in.
+/// @param to        The key signature to write it in.
+/// @return The pitch afterwards.
+Pitch movedPitch(const Pitch& pitch, int semitones, KeySignature from, KeySignature to);
 
 /// @brief The written length of a note or rest.
 struct NoteValue
@@ -353,6 +389,15 @@ bool isTiedFromPrevious(const std::vector<Event>& events, std::size_t event, con
 /// @param events The events of a voice.
 void tidyJoins(std::vector<Event>& events);
 
+/// @brief Writes the notes of a voice in another way or moves them.
+///
+/// Notes that are tied stay the same pitch: the first one decides.
+/// @param events The events of the voice.
+/// @param change Gets a pitch and the start of its event in ticks, and returns the new pitch, or
+///               nothing for a note that is left alone, even if this separates it from a tie.
+void changePitches(std::vector<Event>& events,
+                   const std::function<std::optional<Pitch>(const Pitch&, int)>& change);
+
 /// @brief A time signature such as 3/4.
 struct TimeSignature
 {
@@ -385,6 +430,74 @@ enum class Clef
 
 constexpr int kFullVolume = 100; ///< The volume of a voice unless it was turned down, in percent.
 
+/// @brief The instruments whose notes are written at another pitch than they sound.
+///
+/// See Instrument for voices that belong together.
+enum class InstrumentKind
+{
+    AsWritten, ///< Any instrument that sounds as it is written, such as a piano.
+    TrumpetBFlat,
+    CornetBFlat,
+    FlugelhornBFlat,
+    HornF,
+    ClarinetBFlat,
+    ClarinetA,
+    SopranoSaxophone,
+    AltoSaxophone,
+    TenorSaxophone,
+    BaritoneSaxophone,
+    Piccolo,
+    Guitar,
+    DoubleBass,
+    OtherOctaveAbove, ///< Any other one that sounds an octave higher.
+    OtherD,          ///< Any other one that sounds a tone higher.
+    OtherEFlatAbove, ///< Any other one that sounds a minor third higher.
+    OtherBFlat,      ///< Any other one that sounds a tone lower.
+    OtherA,          ///< Any other one that sounds a minor third lower.
+    OtherG,          ///< Any other one that sounds a fourth lower.
+    OtherF,          ///< Any other one that sounds a fifth lower.
+    OtherEFlat,      ///< Any other one that sounds a major sixth lower.
+    OtherOctaveBelow, ///< Any other one that sounds an octave lower.
+    OtherBFlatBelow  ///< Any other one that sounds a tone and an octave lower.
+};
+
+/// @brief What is known about an instrument.
+struct InstrumentInfo
+{
+    InstrumentKind kind = InstrumentKind::AsWritten; ///< Which one it is.
+    const char* name = "";  ///< Its name for the user, in UTF-8.
+    int semitones = 0;      ///< From the written to the sounding note; negative if that is lower.
+    const char* sound = ""; ///< Its standard sound in MusicXML; empty if there is none.
+
+    /// @brief Finds the key signature that its player reads.
+    /// @param concert The key signature of the music as it sounds.
+    /// @return The written one.
+    KeySignature writtenKey(KeySignature concert) const;
+
+    /// @brief Finds the key signature that sounds, the reverse of writtenKey().
+    /// @param written The key signature that the player reads.
+    /// @return The one in concert pitch.
+    KeySignature concertKey(KeySignature written) const;
+};
+
+/// @brief Lists all instruments.
+/// @return One entry for each InstrumentKind, in the same order.
+const std::vector<InstrumentInfo>& allInstruments();
+
+/// @brief Looks up an instrument.
+/// @param kind Which one.
+/// @return What is known about it.
+const InstrumentInfo& infoOf(InstrumentKind kind);
+
+/// @brief Finds how to write a pitch for another instrument, so that it sounds the same.
+/// @param pitch   The pitch.
+/// @param from    The instrument that it is written for.
+/// @param to      The instrument to write it for.
+/// @param concert The key signature at this place, in concert pitch.
+/// @return The pitch for the other instrument.
+Pitch writtenFor(const Pitch& pitch, const InstrumentInfo& from, const InstrumentInfo& to,
+                 KeySignature concert);
+
 /// @brief What the list of voices shows about each of them.
 struct VoiceEntry
 {
@@ -392,6 +505,8 @@ struct VoiceEntry
     bool isShown = true; ///< Whether the voice is on the sheet, or hidden.
     int volume = kFullVolume; ///< How loud it is played, from 0 to #kFullVolume.
     bool sharesStaff = false; ///< Whether it is on the staff of the voice above; see tidyStaves().
+    /// @brief What plays it. Voices on the same staff have the same one.
+    InstrumentKind instrument = InstrumentKind::AsWritten;
 
     /// @brief Compares two entries.
     /// @param o The other entry.
@@ -399,7 +514,7 @@ struct VoiceEntry
     bool operator==(const VoiceEntry& o) const
     {
         return name == o.name && isShown == o.isShown && volume == o.volume
-               && sharesStaff == o.sharesStaff;
+               && sharesStaff == o.sharesStaff && instrument == o.instrument;
     }
 };
 
@@ -424,7 +539,8 @@ std::vector<int> stavesOf(const std::vector<VoiceEntry>& entries);
 
 /// @brief Ends the sharing of a staff where it is not possible.
 ///
-/// A staff has room for two voices, and nothing is above the first one.
+/// A staff has room for two voices, and nothing is above the first one. Voices that share a staff
+/// get the instrument of the upper one.
 /// @param entries The entries of all voices.
 void tidyStaves(std::vector<VoiceEntry>& entries);
 
@@ -500,7 +616,7 @@ struct Score
     Heading heading;                     ///< Text above the music.
     PaperSize paper;                     ///< The paper to print on.
     TimeSignature time;                  ///< The one at the start.
-    KeySignature key;                    ///< The one at the start, for all voices.
+    KeySignature key;                    ///< The one at the start, as it sounds; see voiceKeyAt().
     std::map<int, TimeSignature> timeChanges; ///< Later ones, by index of their first measure.
     std::map<int, KeySignature> keyChanges;   ///< Later ones, by index of their first measure.
     int upbeat = 0; ///< Ticks of an incomplete first bar, less than a whole one; 0 for none.
@@ -511,6 +627,10 @@ struct Score
 
     /// @brief Whether the sheet for some of the voices joins several bars of rest into one.
     bool joinsRests = true;
+
+    /// @brief Whether all notes are stored and shown as they sound, instead of as the players
+    ///        read them.
+    bool isConcertPitch = false;
 
     /// @brief Finds the length of the score.
     /// @return Ticks up to the end of the longest voice, including hidden ones.
@@ -525,10 +645,30 @@ struct Score
     /// @return The last one that starts there or earlier.
     TimeSignature timeAt(int measure) const;
 
-    /// @brief Finds the key signature of a measure.
+    /// @brief Finds the key signature of a measure, in concert pitch.
     /// @param measure Index of the measure.
     /// @return The last one that starts there or earlier.
     KeySignature keyAt(int measure) const;
+
+    /// @brief Finds the instrument that the notes of a voice are written for.
+    /// @param voice Index of the voice.
+    /// @return Its own one, or InstrumentKind::AsWritten in concert pitch.
+    const InstrumentInfo& transpositionOf(std::size_t voice) const;
+
+    /// @brief Finds the key of the piano that sounds like a note.
+    /// @param voice Index of the voice.
+    /// @param pitch The note as it is stored.
+    /// @return MIDI number.
+    int soundOf(std::size_t voice, const Pitch& pitch) const
+    {
+        return pitch.midi() + transpositionOf(voice).semitones;
+    }
+
+    /// @brief Finds the key signature that the staff of a voice shows in a measure.
+    /// @param voice   Index of the voice.
+    /// @param measure Index of the measure.
+    /// @return The one for its instrument, unless the score is shown in concert pitch.
+    KeySignature voiceKeyAt(std::size_t voice, int measure) const;
 
     /// @brief Tells whether another time or key signature starts at a measure.
     /// @param measure Index of the measure.
@@ -576,6 +716,19 @@ struct Score
 /// @brief Removes changes of the time signature, key signature or clef that change nothing.
 /// @param score The score.
 void tidyChanges(Score& score);
+
+/// @brief Writes the notes of a voice for another instrument. They keep their sound.
+/// @param score  The score, for its bars and key signatures.
+/// @param events The events of the voice.
+/// @param from   The instrument that they are written for.
+/// @param to     The instrument to write them for.
+void rewriteNotes(const Score& score, std::vector<Event>& events, const InstrumentInfo& from,
+                  const InstrumentInfo& to);
+
+/// @brief Switches between concert pitch and what the players read. All notes keep their sound.
+/// @param score The score.
+/// @param isSet The new value of Score::isConcertPitch.
+void setConcertPitch(Score& score, bool isSet);
 
 /// @brief Several bars that share the bracket of an ending.
 struct Ending

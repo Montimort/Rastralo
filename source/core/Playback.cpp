@@ -249,7 +249,8 @@ Playback planPlayback(const Score& score, int startTick, const PlaybackOptions& 
                             continue; // sounds already
                         const int end = time + soundingTicks(events, i, pitch, slurs);
                         notes.push_back({section.offset + time - section.start,
-                                         std::min(end, section.end) - time, pitch.midi(), voice,
+                                         std::min(end, section.end) - time,
+                                         score.soundOf(static_cast<std::size_t>(voice), pitch), voice,
                                          options.loudness ? std::min(1.0f, strength[i] + stressOf(events[i]))
                                                           : kNormalStrength});
                     }

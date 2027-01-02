@@ -23,6 +23,8 @@
     <ul>
       <li><object type="text/sitemap"><param name="Name" value="Working with voices"><param name="Local" value="voices.html#working-with-voices"></object>
       <li><object type="text/sitemap"><param name="Name" value="Two voices on one staff"><param name="Local" value="voices.html#two-voices-on-one-staff"></object>
+      <li><object type="text/sitemap"><param name="Name" value="Transposing instruments"><param name="Local" value="voices.html#transposing-instruments"></object>
+      <li><object type="text/sitemap"><param name="Name" value="Concert pitch"><param name="Local" value="voices.html#concert-pitch"></object>
       <li><object type="text/sitemap"><param name="Name" value="Clef"><param name="Local" value="voices.html#clef"></object>
       <li><object type="text/sitemap"><param name="Name" value="Sheets for some of the voices"><param name="Local" value="voices.html#sheets-for-some-of-the-voices"></object>
       <li><object type="text/sitemap"><param name="Name" value="Volumes"><param name="Local" value="voices.html#volumes"></object>
