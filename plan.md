@@ -24,18 +24,21 @@ signature need to know about the instrument.
 **There is one key for the piece.** `Score::key` and `Score::keyChanges` stay in concert pitch. The
 key of each voice is derived from them, so that keys cannot contradict each other.
 
-## Decisions to make
+## Options
 
-Both are still open. The steps below assume the recommendations.
+Two things depend on how somebody works, so both are options. They are rarely changed, and get a new
+**Options** dialog on the File tab instead of buttons. The program remembers them for the user; they
+are not saved in the score. In concert pitch, they make no difference.
 
-1. **Which key does the Score tab show and set?**
-   - Recommended: the one on the staff of the selected voice. With the trumpet selected, the user
-     chooses C major, and the piano gets B♭ major.
-   - Alternative: always the concert key.
-2. **What do the on-screen piano and the letters enter in written pitch?**
-   - Recommended: the written note. The user presses C, sees C and hears B♭, as on the trumpet. To
-     enter a melody from a piano book, they switch to concert pitch first.
-   - Alternative: the sounding note.
+| Option | Default | Alternative |
+|---|---|---|
+| Key signature on the Score tab and in **Transpose** | As written for the selected voice: for a trumpet in B♭, C major gives the piano B♭ major | As it sounds: the key of the whole piece |
+| Piano keys and letters enter | The written note: pressing C writes C, and B♭ is heard | The sounding note: pressing B♭ writes C, and B♭ is heard |
+
+The switch between written and concert pitch is not in this dialog. It belongs to the score, and is
+used more often, so it gets a button.
+
+Settings that exist already stay on the ribbon, as they are changed while working.
 
 ## Steps
 
@@ -43,23 +46,23 @@ Each step in `core`, `layout` and `musicxml` gets its tests along with it.
 
 ### 0. Protect what is there
 
-- [ ] Add a test that a score without instruments is saved exactly as before.
+- [x] Add a test that a score without instruments is saved exactly as before.
 
 ### 1. Instruments and keys (`core/Score`)
 
-- [ ] Add a table of instruments with their name, the distance in semitones from the written to the
+- [x] Add a table of instruments with their name, the distance in semitones from the written to the
       sounding note, and their standard sound in MusicXML:
   - trumpet, cornet, flugelhorn and clarinet in B♭, clarinet in A, horn in F
   - soprano, alto, tenor and baritone saxophone
   - piccolo, guitar and double bass, which only differ by an octave
   - general entries such as "Other in B♭", for instruments that are not listed
-- [ ] Add the instrument to `VoiceEntry`; "sounds as written" is the default. The type needs another
+- [x] Add the instrument to `VoiceEntry`; "sounds as written" is the default. The type needs another
       name than `Instrument`, which already stands for voices that belong together.
-- [ ] Let two voices on one staff always have the same instrument, as with the clef (`tidyStaves()`).
-- [ ] Add `Score::isConcertPitch`.
-- [ ] Add the key of a voice at a measure. Write keys with more than seven sharps or flats the other
+- [x] Let two voices on one staff always have the same instrument, as with the clef (`tidyStaves()`).
+- [x] Add `Score::isConcertPitch`.
+- [x] Add the key of a voice at a measure. Write keys with more than seven sharps or flats the other
       way round, as `Editor::transposeTo()` does.
-- [ ] Use the key of the voice in `buildMeasures()`, and copy the new setting in `sheetOf()`.
+- [x] Use the key of the voice in `buildMeasures()`, and copy the new setting in `sheetOf()`.
 
 ### 2. Playing (`core/Playback`, `app/MainFrame`)
 
@@ -72,6 +75,9 @@ Each step in `core`, `layout` and `musicxml` gets its tests along with it.
 - [ ] Keep the sound when the instrument of a voice changes (`setVoices()`), when switching between
       written and concert pitch, and when pasting into a voice with another instrument.
 - [ ] Use the key of the voice in `inputKey()`, `setKey()`, `transpose()` and `transposeTo()`.
+- [ ] Add both options to the editor, which knows nothing of the dialog, and test each of them:
+  - `setKey()` and `transposeTo()` take the written or the sounding key
+  - `pressKey()`, `pressLetter()` and `pressOctave()` take the written or the sounding note
 - [ ] Check the range of the piano against the sounding note.
 
 ### 4. Drawing (`layout/ScoreLayout`)
@@ -94,12 +100,17 @@ Each step in `core`, `layout` and `musicxml` gets its tests along with it.
 
 - [ ] Add a list of instruments to each row of **Edit voices**.
 - [ ] Add a **Concert pitch** button to the Score tab.
-- [ ] Let the key signature on the Score tab and the **Transpose** dialog follow the selected voice.
+- [ ] Add the settings for both options, stored like `SoundSettings`, and the **Options** dialog with
+      a button on the File tab.
+- [ ] Let the key signature on the Score tab and the **Transpose** dialog follow the first option.
+- [ ] Let the names and notes on the piano keys follow the second one, so that they name the written
+      or the sounding notes.
 - [ ] Try all of this by hand, as the windows have no unit tests.
 
 ### 7. Texts
 
-- [ ] Describe instruments and concert pitch in the help (`voices.html`, `keys.html`, and the index).
+- [ ] Describe instruments, concert pitch and the options in the help (`voices.html`, `keys.html`,
+      `notes.html`, and the index).
 - [ ] Update the features and limitations in the README.
 
 ## Risks
@@ -116,5 +127,6 @@ Each step in `core`, `layout` and `musicxml` gets its tests along with it.
 - a score for trumpet in B♭ and piano sounds right, and shows C major above B♭ major,
 - it looks and sounds the same after saving and opening it,
 - switching to concert pitch and back changes nothing that can be heard,
+- both options work in either setting, and are remembered after a restart,
 - scores without transposing instruments look, sound and are saved as before,
 - all unit tests pass, and the static checker finds nothing new.

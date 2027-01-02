@@ -3015,6 +3015,22 @@ TEST(ChangesTest, TransposeScore)
             EXPECT_FALSE(part.accidentals[0]); // all belong to their keys, as before
 }
 
+TEST(ChangesTest, TransposeScoreAcrossAllKeys)
+{
+    Editor editor;
+    for (const int midi : {59, 63, 66, 71, 61, 65, 68, 73}) // C flat major, then C sharp major
+        editor.pressKey(midi);
+    editor.setKey({-7});
+    editor.selectEvent(0, 4);
+    editor.setKey({7}, kFromHere);
+    EXPECT_TRUE(editor.transposeTo({7}, true));
+    // 21 sharps are 3 flats.
+    EXPECT_EQ(editor.score().keyChanges, (Keys{{1, {-3}}}));
+    for (const Measure& measure : buildMeasures(editor.score()))
+        for (const Part& part : measure.parts)
+            EXPECT_FALSE(part.accidentals[0]);
+}
+
 TEST(ChangesTest, Clefs)
 {
     Editor editor = quarters(8);
@@ -3050,4 +3066,89 @@ TEST(ChangesTest, Clefs)
     other.setClef(Clef::Bass, kFromHere);
     other.pressLetter(1);
     EXPECT_EQ(other.currentEvent()->pitches[0].name(), "D3");
+}
+
+TEST(InstrumentTest, Table)
+{
+    std::set<std::string> names, sounds;
+    int index = 0;
+    for (const InstrumentInfo& info : allInstruments())
+    {
+        SCOPED_TRACE(info.name);
+        EXPECT_EQ(static_cast<int>(info.kind), index++); // infoOf() relies on the order
+        EXPECT_EQ(infoOf(info.kind).name, info.name);
+        EXPECT_TRUE(names.insert(info.name).second);
+        if (const std::string sound = info.sound; !sound.empty())
+        {
+            EXPECT_TRUE(sounds.insert(sound).second);
+        }
+    }
+    EXPECT_EQ(index, static_cast<int>(InstrumentKind::OtherBFlatBelow) + 1);
+}
+
+TEST(InstrumentTest, Keys)
+{
+    const auto written = [](InstrumentKind kind, int concert) {
+        return infoOf(kind).writtenKey({concert}).fifths;
+    };
+    EXPECT_EQ(written(InstrumentKind::AsWritten, -3), -3);
+    EXPECT_EQ(written(InstrumentKind::TrumpetBFlat, -2), 0);
+    EXPECT_EQ(written(InstrumentKind::TenorSaxophone, -2), 0);
+    EXPECT_EQ(written(InstrumentKind::ClarinetA, 3), 0);
+    EXPECT_EQ(written(InstrumentKind::HornF, 0), 1);
+    EXPECT_EQ(written(InstrumentKind::AltoSaxophone, 0), 3);
+    EXPECT_EQ(written(InstrumentKind::BaritoneSaxophone, -3), 0);
+    EXPECT_EQ(written(InstrumentKind::Piccolo, 4), 4);
+    EXPECT_EQ(written(InstrumentKind::OtherD, 2), 0);
+    EXPECT_EQ(written(InstrumentKind::TrumpetBFlat, 6), -4); // instead of 8 sharps
+
+    for (const InstrumentInfo& info : allInstruments())
+        for (int fifths = -KeySignature::kMax; fifths <= KeySignature::kMax; ++fifths)
+        {
+            SCOPED_TRACE(std::string(info.name) + ", " + std::to_string(fifths));
+            const KeySignature concert{fifths}, read = info.writtenKey(concert);
+            EXPECT_LE(std::abs(read.fifths), KeySignature::kMax);
+            // The keynotes are as far apart as the written and the sounding notes.
+            EXPECT_EQ(read.semitonesUpTo(concert), ((info.semitones % 12) + 12) % 12);
+            // There and back leads to the same notes, maybe written the other way round.
+            EXPECT_EQ(info.concertKey(read).semitonesUpTo(concert), 0);
+        }
+}
+
+TEST(InstrumentTest, EachStaffHasItsKey)
+{
+    Score score;
+    score.key = {-2};              // B flat major
+    score.keyChanges = {{1, {3}}}; // A major
+    score.voices.resize(3);
+    score.voices[1].entry.instrument = InstrumentKind::TrumpetBFlat;
+    score.voices[2].entry.sharesStaff = true;
+    tidyStaves(score.voices);
+    EXPECT_EQ(score.voices[2].entry.instrument, InstrumentKind::TrumpetBFlat);
+
+    const Event eFlat{{{30, -1}}, {1}}, fSharp{{{31, 1}}, {1}};
+    for (Voice& voice : score.voices)
+        voice.events = {eFlat, fSharp};
+    const auto accidentals = [&score](int voice) {
+        std::vector<std::optional<int>> result;
+        for (const Measure& measure : buildMeasures(score))
+            for (const Part& part : measure.parts)
+                if (part.voice == voice)
+                    result.push_back(part.accidentals[0]);
+        return result;
+    };
+    using Accidentals = std::vector<std::optional<int>>;
+    EXPECT_EQ(accidentals(0), (Accidentals{std::nullopt, std::nullopt})); // in both keys
+    EXPECT_EQ(score.voiceKeyAt(1, 0), KeySignature{0});
+    EXPECT_EQ(score.voiceKeyAt(1, 1), KeySignature{5});
+    EXPECT_EQ(accidentals(1), (Accidentals{-1, std::nullopt})); // C major, then B major
+
+    // A sheet for the lower voice alone keeps its instrument.
+    score.voices[0].entry.isShown = score.voices[1].entry.isShown = false;
+    EXPECT_EQ(sheetOf(score).voiceKeyAt(0, 1), KeySignature{5});
+
+    score.isConcertPitch = true;
+    EXPECT_EQ(score.voiceKeyAt(1, 1), KeySignature{3});
+    EXPECT_EQ(accidentals(1), (Accidentals{std::nullopt, std::nullopt}));
+    EXPECT_EQ(sheetOf(score).voiceKeyAt(0, 1), KeySignature{3});
 }

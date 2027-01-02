@@ -242,9 +242,13 @@ void VoicesDialog::later(const std::function<int()>& change)
 void VoicesDialog::collect()
 {
     for (std::size_t v = 0; v < m_plan.size() && v < m_fields.size(); ++v)
-        m_plan[v].entry = {m_fields[v]->GetValue().Trim(true).Trim(false).utf8_string(),
-                           m_boxes[v]->GetValue(), m_volumes[v]->GetValue(),
-                           m_shares[v]->GetValue()};
+    {
+        VoiceEntry& entry = m_plan[v].entry;
+        entry.name = m_fields[v]->GetValue().Trim(true).Trim(false).utf8_string();
+        entry.isShown = m_boxes[v]->GetValue();
+        entry.volume = m_volumes[v]->GetValue();
+        entry.sharesStaff = m_shares[v]->GetValue();
+    }
 }
 
 std::vector<Editor::VoicePlan> VoicesDialog::plan()

@@ -123,6 +123,16 @@ int KeySignature::semitonesUpTo(const KeySignature& o) const
     return (semitones + 12) % 12;
 }
 
+KeySignature KeySignature::movedBy(int distance) const
+{
+    int moved = fifths + distance;
+    while (moved > kMax)
+        moved -= 12;
+    while (moved < -kMax)
+        moved += 12;
+    return {moved};
+}
+
 std::string Pitch::name() const
 {
     std::string text(1, "CDEFGAB"[step % 7]);
@@ -209,6 +219,57 @@ int Score::duration() const
     return longest;
 }
 
+const std::vector<InstrumentInfo>& allInstruments()
+{
+    using Kind = InstrumentKind;
+    static const std::vector<InstrumentInfo> instruments{
+        {Kind::AsWritten, "Sounds as written", 0, ""},
+        {Kind::TrumpetBFlat, "Trumpet in B♭", -2, "brass.trumpet.bflat"},
+        {Kind::CornetBFlat, "Cornet in B♭", -2, "brass.cornet"},
+        {Kind::FlugelhornBFlat, "Flugelhorn in B♭", -2, "brass.flugelhorn"},
+        {Kind::HornF, "Horn in F", -7, "brass.french-horn"},
+        {Kind::ClarinetBFlat, "Clarinet in B♭", -2, "wind.reed.clarinet.bflat"},
+        {Kind::ClarinetA, "Clarinet in A", -3, "wind.reed.clarinet.a"},
+        {Kind::SopranoSaxophone, "Soprano saxophone", -2, "wind.reed.saxophone.soprano"},
+        {Kind::AltoSaxophone, "Alto saxophone", -9, "wind.reed.saxophone.alto"},
+        {Kind::TenorSaxophone, "Tenor saxophone", -14, "wind.reed.saxophone.tenor"},
+        {Kind::BaritoneSaxophone, "Baritone saxophone", -21, "wind.reed.saxophone.baritone"},
+        {Kind::Piccolo, "Piccolo", 12, "wind.flutes.flute.piccolo"},
+        {Kind::Guitar, "Guitar", -12, "pluck.guitar"},
+        {Kind::DoubleBass, "Double bass", -12, "strings.contrabass"},
+        {Kind::OtherD, "Other in D, sounds higher", 2, ""},
+        {Kind::OtherEFlatAbove, "Other in E♭, sounds higher", 3, ""},
+        {Kind::OtherBFlat, "Other in B♭", -2, ""},
+        {Kind::OtherA, "Other in A", -3, ""},
+        {Kind::OtherG, "Other in G", -5, ""},
+        {Kind::OtherF, "Other in F", -7, ""},
+        {Kind::OtherEFlat, "Other in E♭", -9, ""},
+        {Kind::OtherBFlatBelow, "Other in B♭, an octave lower", -14, ""}};
+    return instruments;
+}
+
+const InstrumentInfo& infoOf(InstrumentKind kind)
+{
+    return allInstruments()[static_cast<std::size_t>(kind)];
+}
+
+KeySignature InstrumentInfo::writtenKey(KeySignature concert) const
+{
+    // Seven fifths up are a semitone, apart from octaves. Of the distances that lead to the same
+    // notes, the shortest one has the fewest sharps or flats.
+    int distance = -semitones * 7 % 12;
+    if (distance > 6)
+        distance -= 12;
+    else if (distance < -6)
+        distance += 12;
+    return concert.movedBy(distance);
+}
+
+KeySignature InstrumentInfo::concertKey(KeySignature written) const
+{
+    return InstrumentInfo{kind, name, -semitones, sound}.writtenKey(written);
+}
+
 Clef Voice::clefAt(int tick) const
 {
     return valueAt(clef, clefChanges, tick);
@@ -222,6 +283,13 @@ TimeSignature Score::timeAt(int measure) const
 KeySignature Score::keyAt(int measure) const
 {
     return valueAt(key, keyChanges, measure);
+}
+
+KeySignature Score::voiceKeyAt(std::size_t voice, int measure) const
+{
+    const KeySignature concert = keyAt(measure);
+    return isConcertPitch ? concert
+                          : infoOf(voices[voice].entry.instrument).writtenKey(concert);
 }
 
 bool Score::hasSignatureChange(int measure) const
@@ -342,10 +410,14 @@ std::vector<int> stavesOf(const std::vector<VoiceEntry>& entries)
 void tidyStaves(std::vector<VoiceEntry>& entries)
 {
     bool isFree = false; // whether the staff above has room
+    InstrumentKind above = InstrumentKind::AsWritten;
     for (VoiceEntry& entry : entries)
     {
         entry.sharesStaff = entry.sharesStaff && isFree;
+        if (entry.sharesStaff)
+            entry.instrument = above;
         isFree = !entry.sharesStaff;
+        above = entry.instrument;
     }
 }
 
@@ -355,7 +427,7 @@ void tidyStaves(std::vector<Voice>& voices)
     tidyStaves(entries);
     for (std::size_t v = 0; v < voices.size(); ++v)
     {
-        voices[v].entry.sharesStaff = entries[v].sharesStaff;
+        voices[v].entry = entries[v];
         if (entries[v].sharesStaff)
         {
             voices[v].clef = voices[v - 1].clef;
@@ -444,6 +516,7 @@ Score sheetOf(const Score& score)
     sheet.keyChanges = score.keyChanges;
     sheet.upbeat = score.upbeat;
     sheet.joinsRests = score.joinsRests;
+    sheet.isConcertPitch = score.isConcertPitch;
     sheet.marks = score.marks;
     sheet.markTexts = score.markTexts;
     sheet.tempos = score.tempos;
@@ -661,7 +734,7 @@ void divideStaff(const Score& score, Measure& measure, int lower)
 /// Those of a voice by itself are there already. They are repeated in the other voice.
 /// @param score   The score.
 /// @param measure The bar with its symbols in order, which is changed.
-/// @param key     The key signature of the bar.
+/// @param key     The key signature of the staff in this bar.
 /// @param lower   Index of the lower voice. The upper one is before it.
 void addSharedAccidentals(const Score& score, Measure& measure, KeySignature key, int lower)
 {
@@ -700,7 +773,7 @@ std::vector<Measure> buildMeasures(const Score& score)
         const std::vector<Triplet> triplets = tripletsOf(events);
         auto triplet = triplets.begin(); // the current or next one
         std::map<int, int> alterations; // in the current measure, by step, if there were any
-        KeySignature key = score.key;   // of the current measure
+        KeySignature key = score.voiceKeyAt(voice, 0); // of the current measure
         std::size_t m = 0;
         int time = 0;
         for (std::size_t i = 0; i < events.size(); ++i)
@@ -753,7 +826,7 @@ std::vector<Measure> buildMeasures(const Score& score)
                     alterations.clear();
                     if (++m == measures.size())
                         measures.push_back(empty);
-                    key = score.keyAt(static_cast<int>(m));
+                    key = score.voiceKeyAt(voice, static_cast<int>(m));
                 }
             }
             time += event.value.ticks();
@@ -770,7 +843,8 @@ std::vector<Measure> buildMeasures(const Score& score)
             for (std::size_t m = 0; m < measures.size(); ++m)
             {
                 divideStaff(score, measures[m], static_cast<int>(voice));
-                addSharedAccidentals(score, measures[m], score.keyAt(static_cast<int>(m)),
+                addSharedAccidentals(score, measures[m],
+                                     score.voiceKeyAt(voice, static_cast<int>(m)),
                                      static_cast<int>(voice));
             }
     return measures;

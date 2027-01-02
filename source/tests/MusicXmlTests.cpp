@@ -942,6 +942,117 @@ TEST(MusicXmlTest, Demos)
     }
 }
 
+/// @brief Creates a small score that uses most of what a voice and the signatures can have.
+/// @return Two bars for a violin, and for two voices that share a staff and are hidden.
+static Score smallScore()
+{
+    Score score;
+    score.key = {-2};
+    score.keyChanges = {{1, {2}}};
+    score.time = {2, 4};
+    score.voices.resize(3);
+    score.voices[0].events = {{{{31, 1}}, {2}}, {{{28, 1}, {33, 0}}, {2}}};
+    score.voices[0].entry = {"Violin"};
+    score.voices[1].events = {{{{22, 0}}, {2}}, {{}, {2}}};
+    score.voices[1].clef = Clef::Bass;
+    score.voices[1].entry = {"Cello", false, 50};
+    score.voices[2].events = {{{{20, -1}}, {2}}};
+    score.voices[2].entry = {"Bass", false, 40, true};
+    tidyStaves(score.voices);
+    return score;
+}
+
+TEST(MusicXmlTest, WithoutInstrumentsNothingChanges)
+{
+    // Exactly what version 0.2.0 wrote.
+    EXPECT_EQ(musicxml::toXml(smallScore()), R"xml(<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">
+<score-partwise version="4.0">
+  <identification><encoding><software>Rastralo</software></encoding><miscellaneous><miscellaneous-field name="rastralo-second-voice">P2 no 40 Bass</miscellaneous-field></miscellaneous></identification>
+  <defaults>
+    <scaling><millimeters>7.0556</millimeters><tenths>40</tenths></scaling>
+    <page-layout><page-height>1683.7795</page-height><page-width>1190.5512</page-width></page-layout>
+  </defaults>
+  <part-list>
+    <score-part id="P1"><part-name print-object="yes">Violin</part-name></score-part>
+    <score-part id="P2"><part-name print-object="yes">Cello</part-name><score-instrument id="P2-I1"><instrument-name>Piano</instrument-name></score-instrument><midi-instrument id="P2-I1"><volume>50</volume></midi-instrument></score-part>
+  </part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes>
+        <divisions>48</divisions>
+        <key><fifths>-2</fifths></key>
+        <time><beats>2</beats><beat-type>4</beat-type></time>
+        <clef><sign>G</sign><line>2</line></clef>
+      </attributes>
+      <note>
+        <pitch><step>F</step><alter>1</alter><octave>4</octave></pitch>
+        <duration>96</duration>
+        <voice>1</voice>
+        <type>half</type>
+        <accidental>sharp</accidental>
+      </note>
+    </measure>
+    <measure number="2">
+      <attributes>
+        <key><fifths>2</fifths></key>
+      </attributes>
+      <note>
+        <pitch><step>C</step><alter>1</alter><octave>4</octave></pitch>
+        <duration>96</duration>
+        <voice>1</voice>
+        <type>half</type>
+      </note>
+      <note>
+        <chord/>
+        <pitch><step>A</step><octave>4</octave></pitch>
+        <duration>96</duration>
+        <voice>1</voice>
+        <type>half</type>
+      </note>
+    </measure>
+  </part>
+  <part id="P2">
+    <measure number="1">
+      <attributes>
+        <divisions>48</divisions>
+        <key><fifths>-2</fifths></key>
+        <time><beats>2</beats><beat-type>4</beat-type></time>
+        <clef><sign>F</sign><line>4</line></clef>
+        <staff-details print-object="no"/>
+      </attributes>
+      <note>
+        <pitch><step>D</step><octave>3</octave></pitch>
+        <duration>96</duration>
+        <voice>1</voice>
+        <type>half</type>
+      </note>
+      <backup><duration>96</duration></backup>
+      <note>
+        <pitch><step>B</step><alter>-1</alter><octave>2</octave></pitch>
+        <duration>96</duration>
+        <voice>2</voice>
+        <type>half</type>
+      </note>
+    </measure>
+    <measure number="2">
+      <attributes>
+        <key><fifths>2</fifths></key>
+      </attributes>
+      <note>
+        <rest/>
+        <duration>96</duration>
+        <voice>1</voice>
+        <type>half</type>
+      </note>
+      <backup><duration>96</duration></backup>
+      <forward><duration>96</duration></forward>
+    </measure>
+  </part>
+</score-partwise>
+)xml");
+}
+
 TEST(MusicXmlTest, BadFiles)
 {
     const std::string badNote = document("<part id='P1'><measure number='1'>" + note("X4", 1)

@@ -1948,14 +1948,7 @@ bool Editor::transposeTo(KeySignature key, bool isUp)
     const int distance = key.fifths - score.key.fifths;
     score.key = key;
     for (auto& [measure, changed] : score.keyChanges)
-    {
-        // Too many sharps are written as flats, which sound the same, and the other way round.
-        changed.fifths += distance;
-        if (changed.fifths > KeySignature::kMax)
-            changed.fifths -= 12;
-        else if (changed.fifths < -KeySignature::kMax)
-            changed.fifths += 12;
-    }
+        changed = changed.movedBy(distance);
     for (Voice& voice : score.voices)
         changePitches(voice.events, [&](const Pitch& pitch, int time) {
             const int measure = score.measureAt(time);
