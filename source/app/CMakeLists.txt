@@ -6,6 +6,7 @@ add_executable(Rastralo WIN32 MACOSX_BUNDLE
   HeadingDialog.cpp
   Help.cpp
   KeyNames.cpp
+  LyricsDialog.cpp
   MainFrame.cpp
   OldSettings.cpp
   PageSetupDialog.cpp

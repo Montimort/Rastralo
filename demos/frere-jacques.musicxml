@@ -25,30 +25,34 @@
         <clef><sign>G</sign><line>2</line></clef>
       </attributes>
       <direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>120</per-minute></metronome></direction-type><sound tempo="120"/></direction>
-      <direction placement="below"><direction-type><dynamics><mf/></dynamics></direction-type></direction>
+      <direction placement="below"><direction-type><dynamics><mf/></dynamics></direction-type><voice>1</voice></direction>
       <note>
         <pitch><step>G</step><octave>4</octave></pitch>
         <duration>48</duration>
         <voice>1</voice>
         <type>quarter</type>
+        <lyric number="1"><syllabic>begin</syllabic><text>Frè</text></lyric>
       </note>
       <note>
         <pitch><step>A</step><octave>4</octave></pitch>
         <duration>48</duration>
         <voice>1</voice>
         <type>quarter</type>
+        <lyric number="1"><syllabic>end</syllabic><text>re</text></lyric>
       </note>
       <note>
         <pitch><step>B</step><octave>4</octave></pitch>
         <duration>48</duration>
         <voice>1</voice>
         <type>quarter</type>
+        <lyric number="1"><syllabic>begin</syllabic><text>Jac</text></lyric>
       </note>
       <note>
         <pitch><step>G</step><octave>4</octave></pitch>
         <duration>48</duration>
         <voice>1</voice>
         <type>quarter</type>
+        <lyric number="1"><syllabic>end</syllabic><text>ques,</text></lyric>
       </note>
     </measure>
     <measure number="2">
@@ -57,24 +61,28 @@
         <duration>48</duration>
         <voice>1</voice>
         <type>quarter</type>
+        <lyric number="1"><syllabic>begin</syllabic><text>Frè</text></lyric>
       </note>
       <note>
         <pitch><step>A</step><octave>4</octave></pitch>
         <duration>48</duration>
         <voice>1</voice>
         <type>quarter</type>
+        <lyric number="1"><syllabic>end</syllabic><text>re</text></lyric>
       </note>
       <note>
         <pitch><step>B</step><octave>4</octave></pitch>
         <duration>48</duration>
         <voice>1</voice>
         <type>quarter</type>
+        <lyric number="1"><syllabic>begin</syllabic><text>Jac</text></lyric>
       </note>
       <note>
         <pitch><step>G</step><octave>4</octave></pitch>
         <duration>48</duration>
         <voice>1</voice>
         <type>quarter</type>
+        <lyric number="1"><syllabic>end</syllabic><text>ques,</text></lyric>
       </note>
     </measure>
     <measure number="3">
@@ -83,18 +91,21 @@
         <duration>48</duration>
         <voice>1</voice>
         <type>quarter</type>
+        <lyric number="1"><syllabic>begin</syllabic><text>dor</text></lyric>
       </note>
       <note>
         <pitch><step>C</step><octave>5</octave></pitch>
         <duration>48</duration>
         <voice>1</voice>
         <type>quarter</type>
+        <lyric number="1"><syllabic>middle</syllabic><text>mez</text></lyric>
       </note>
       <note>
         <pitch><step>D</step><octave>5</octave></pitch>
         <duration>96</duration>
         <voice>1</voice>
         <type>half</type>
+        <lyric number="1"><syllabic>end</syllabic><text>vous?</text></lyric>
       </note>
     </measure>
     <measure number="4">
@@ -103,18 +114,21 @@
         <duration>48</duration>
         <voice>1</voice>
         <type>quarter</type>
+        <lyric number="1"><syllabic>begin</syllabic><text>dor</text></lyric>
       </note>
       <note>
         <pitch><step>C</step><octave>5</octave></pitch>
         <duration>48</duration>
         <voice>1</voice>
         <type>quarter</type>
+        <lyric number="1"><syllabic>middle</syllabic><text>mez</text></lyric>
       </note>
       <note>
         <pitch><step>D</step><octave>5</octave></pitch>
         <duration>96</duration>
         <voice>1</voice>
         <type>half</type>
+        <lyric number="1"><syllabic>end</syllabic><text>vous?</text></lyric>
       </note>
     </measure>
     <measure number="5">
@@ -124,24 +138,28 @@
         <voice>1</voice>
         <type>eighth</type>
         <notations><slur type="start" number="1"/></notations>
+        <lyric number="1"><syllabic>begin</syllabic><text>Son</text></lyric>
       </note>
       <note>
         <pitch><step>E</step><octave>5</octave></pitch>
         <duration>24</duration>
         <voice>1</voice>
         <type>eighth</type>
+        <lyric number="1"><syllabic>end</syllabic><text>nez</text></lyric>
       </note>
       <note>
         <pitch><step>D</step><octave>5</octave></pitch>
         <duration>24</duration>
         <voice>1</voice>
         <type>eighth</type>
+        <lyric number="1"><syllabic>single</syllabic><text>les</text></lyric>
       </note>
       <note>
         <pitch><step>C</step><octave>5</octave></pitch>
         <duration>24</duration>
         <voice>1</voice>
         <type>eighth</type>
+        <lyric number="1"><syllabic>begin</syllabic><text>ma</text></lyric>
       </note>
       <note>
         <pitch><step>B</step><octave>4</octave></pitch>
@@ -149,12 +167,14 @@
         <voice>1</voice>
         <type>quarter</type>
         <notations><slur type="stop" number="1"/></notations>
+        <lyric number="1"><syllabic>middle</syllabic><text>ti</text></lyric>
       </note>
       <note>
         <pitch><step>G</step><octave>4</octave></pitch>
         <duration>48</duration>
         <voice>1</voice>
         <type>quarter</type>
+        <lyric number="1"><syllabic>end</syllabic><text>nes!</text></lyric>
       </note>
     </measure>
     <measure number="6">
@@ -164,24 +184,28 @@
         <voice>1</voice>
         <type>eighth</type>
         <notations><slur type="start" number="2"/></notations>
+        <lyric number="1"><syllabic>begin</syllabic><text>Son</text></lyric>
       </note>
       <note>
         <pitch><step>E</step><octave>5</octave></pitch>
         <duration>24</duration>
         <voice>1</voice>
         <type>eighth</type>
+        <lyric number="1"><syllabic>end</syllabic><text>nez</text></lyric>
       </note>
       <note>
         <pitch><step>D</step><octave>5</octave></pitch>
         <duration>24</duration>
         <voice>1</voice>
         <type>eighth</type>
+        <lyric number="1"><syllabic>single</syllabic><text>les</text></lyric>
       </note>
       <note>
         <pitch><step>C</step><octave>5</octave></pitch>
         <duration>24</duration>
         <voice>1</voice>
         <type>eighth</type>
+        <lyric number="1"><syllabic>begin</syllabic><text>ma</text></lyric>
       </note>
       <note>
         <pitch><step>B</step><octave>4</octave></pitch>
@@ -189,12 +213,14 @@
         <voice>1</voice>
         <type>quarter</type>
         <notations><slur type="stop" number="2"/></notations>
+        <lyric number="1"><syllabic>middle</syllabic><text>ti</text></lyric>
       </note>
       <note>
         <pitch><step>G</step><octave>4</octave></pitch>
         <duration>48</duration>
         <voice>1</voice>
         <type>quarter</type>
+        <lyric number="1"><syllabic>end</syllabic><text>nes!</text></lyric>
       </note>
     </measure>
     <measure number="7">
@@ -203,18 +229,21 @@
         <duration>48</duration>
         <voice>1</voice>
         <type>quarter</type>
+        <lyric number="1"><syllabic>single</syllabic><text>Din,</text></lyric>
       </note>
       <note>
         <pitch><step>D</step><octave>4</octave></pitch>
         <duration>48</duration>
         <voice>1</voice>
         <type>quarter</type>
+        <lyric number="1"><syllabic>single</syllabic><text>dan,</text></lyric>
       </note>
       <note>
         <pitch><step>G</step><octave>4</octave></pitch>
         <duration>96</duration>
         <voice>1</voice>
         <type>half</type>
+        <lyric number="1"><syllabic>single</syllabic><text>don.</text></lyric>
       </note>
     </measure>
     <measure number="8">
@@ -223,18 +252,21 @@
         <duration>48</duration>
         <voice>1</voice>
         <type>quarter</type>
+        <lyric number="1"><syllabic>single</syllabic><text>Din,</text></lyric>
       </note>
       <note>
         <pitch><step>D</step><octave>4</octave></pitch>
         <duration>48</duration>
         <voice>1</voice>
         <type>quarter</type>
+        <lyric number="1"><syllabic>single</syllabic><text>dan,</text></lyric>
       </note>
       <note>
         <pitch><step>G</step><octave>4</octave></pitch>
         <duration>96</duration>
         <voice>1</voice>
         <type>half</type>
+        <lyric number="1"><syllabic>single</syllabic><text>don.</text></lyric>
       </note>
     </measure>
     <measure number="9">
@@ -294,30 +326,34 @@
       </note>
     </measure>
     <measure number="3">
-      <direction placement="below"><direction-type><dynamics><mf/></dynamics></direction-type></direction>
+      <direction placement="below"><direction-type><dynamics><mf/></dynamics></direction-type><voice>1</voice></direction>
       <note>
         <pitch><step>G</step><octave>4</octave></pitch>
         <duration>48</duration>
         <voice>1</voice>
         <type>quarter</type>
+        <lyric number="1"><syllabic>begin</syllabic><text>Frè</text></lyric>
       </note>
       <note>
         <pitch><step>A</step><octave>4</octave></pitch>
         <duration>48</duration>
         <voice>1</voice>
         <type>quarter</type>
+        <lyric number="1"><syllabic>end</syllabic><text>re</text></lyric>
       </note>
       <note>
         <pitch><step>B</step><octave>4</octave></pitch>
         <duration>48</duration>
         <voice>1</voice>
         <type>quarter</type>
+        <lyric number="1"><syllabic>begin</syllabic><text>Jac</text></lyric>
       </note>
       <note>
         <pitch><step>G</step><octave>4</octave></pitch>
         <duration>48</duration>
         <voice>1</voice>
         <type>quarter</type>
+        <lyric number="1"><syllabic>end</syllabic><text>ques,</text></lyric>
       </note>
     </measure>
     <measure number="4">
@@ -326,24 +362,28 @@
         <duration>48</duration>
         <voice>1</voice>
         <type>quarter</type>
+        <lyric number="1"><syllabic>begin</syllabic><text>Frè</text></lyric>
       </note>
       <note>
         <pitch><step>A</step><octave>4</octave></pitch>
         <duration>48</duration>
         <voice>1</voice>
         <type>quarter</type>
+        <lyric number="1"><syllabic>end</syllabic><text>re</text></lyric>
       </note>
       <note>
         <pitch><step>B</step><octave>4</octave></pitch>
         <duration>48</duration>
         <voice>1</voice>
         <type>quarter</type>
+        <lyric number="1"><syllabic>begin</syllabic><text>Jac</text></lyric>
       </note>
       <note>
         <pitch><step>G</step><octave>4</octave></pitch>
         <duration>48</duration>
         <voice>1</voice>
         <type>quarter</type>
+        <lyric number="1"><syllabic>end</syllabic><text>ques,</text></lyric>
       </note>
     </measure>
     <measure number="5">
@@ -352,18 +392,21 @@
         <duration>48</duration>
         <voice>1</voice>
         <type>quarter</type>
+        <lyric number="1"><syllabic>begin</syllabic><text>dor</text></lyric>
       </note>
       <note>
         <pitch><step>C</step><octave>5</octave></pitch>
         <duration>48</duration>
         <voice>1</voice>
         <type>quarter</type>
+        <lyric number="1"><syllabic>middle</syllabic><text>mez</text></lyric>
       </note>
       <note>
         <pitch><step>D</step><octave>5</octave></pitch>
         <duration>96</duration>
         <voice>1</voice>
         <type>half</type>
+        <lyric number="1"><syllabic>end</syllabic><text>vous?</text></lyric>
       </note>
     </measure>
     <measure number="6">
@@ -372,18 +415,21 @@
         <duration>48</duration>
         <voice>1</voice>
         <type>quarter</type>
+        <lyric number="1"><syllabic>begin</syllabic><text>dor</text></lyric>
       </note>
       <note>
         <pitch><step>C</step><octave>5</octave></pitch>
         <duration>48</duration>
         <voice>1</voice>
         <type>quarter</type>
+        <lyric number="1"><syllabic>middle</syllabic><text>mez</text></lyric>
       </note>
       <note>
         <pitch><step>D</step><octave>5</octave></pitch>
         <duration>96</duration>
         <voice>1</voice>
         <type>half</type>
+        <lyric number="1"><syllabic>end</syllabic><text>vous?</text></lyric>
       </note>
     </measure>
     <measure number="7">
@@ -393,24 +439,28 @@
         <voice>1</voice>
         <type>eighth</type>
         <notations><slur type="start" number="1"/></notations>
+        <lyric number="1"><syllabic>begin</syllabic><text>Son</text></lyric>
       </note>
       <note>
         <pitch><step>E</step><octave>5</octave></pitch>
         <duration>24</duration>
         <voice>1</voice>
         <type>eighth</type>
+        <lyric number="1"><syllabic>end</syllabic><text>nez</text></lyric>
       </note>
       <note>
         <pitch><step>D</step><octave>5</octave></pitch>
         <duration>24</duration>
         <voice>1</voice>
         <type>eighth</type>
+        <lyric number="1"><syllabic>single</syllabic><text>les</text></lyric>
       </note>
       <note>
         <pitch><step>C</step><octave>5</octave></pitch>
         <duration>24</duration>
         <voice>1</voice>
         <type>eighth</type>
+        <lyric number="1"><syllabic>begin</syllabic><text>ma</text></lyric>
       </note>
       <note>
         <pitch><step>B</step><octave>4</octave></pitch>
@@ -418,12 +468,14 @@
         <voice>1</voice>
         <type>quarter</type>
         <notations><slur type="stop" number="1"/></notations>
+        <lyric number="1"><syllabic>middle</syllabic><text>ti</text></lyric>
       </note>
       <note>
         <pitch><step>G</step><octave>4</octave></pitch>
         <duration>48</duration>
         <voice>1</voice>
         <type>quarter</type>
+        <lyric number="1"><syllabic>end</syllabic><text>nes!</text></lyric>
       </note>
     </measure>
     <measure number="8">
@@ -433,24 +485,28 @@
         <voice>1</voice>
         <type>eighth</type>
         <notations><slur type="start" number="2"/></notations>
+        <lyric number="1"><syllabic>begin</syllabic><text>Son</text></lyric>
       </note>
       <note>
         <pitch><step>E</step><octave>5</octave></pitch>
         <duration>24</duration>
         <voice>1</voice>
         <type>eighth</type>
+        <lyric number="1"><syllabic>end</syllabic><text>nez</text></lyric>
       </note>
       <note>
         <pitch><step>D</step><octave>5</octave></pitch>
         <duration>24</duration>
         <voice>1</voice>
         <type>eighth</type>
+        <lyric number="1"><syllabic>single</syllabic><text>les</text></lyric>
       </note>
       <note>
         <pitch><step>C</step><octave>5</octave></pitch>
         <duration>24</duration>
         <voice>1</voice>
         <type>eighth</type>
+        <lyric number="1"><syllabic>begin</syllabic><text>ma</text></lyric>
       </note>
       <note>
         <pitch><step>B</step><octave>4</octave></pitch>
@@ -458,12 +514,14 @@
         <voice>1</voice>
         <type>quarter</type>
         <notations><slur type="stop" number="2"/></notations>
+        <lyric number="1"><syllabic>middle</syllabic><text>ti</text></lyric>
       </note>
       <note>
         <pitch><step>G</step><octave>4</octave></pitch>
         <duration>48</duration>
         <voice>1</voice>
         <type>quarter</type>
+        <lyric number="1"><syllabic>end</syllabic><text>nes!</text></lyric>
       </note>
     </measure>
     <measure number="9">
@@ -472,18 +530,21 @@
         <duration>48</duration>
         <voice>1</voice>
         <type>quarter</type>
+        <lyric number="1"><syllabic>single</syllabic><text>Din,</text></lyric>
       </note>
       <note>
         <pitch><step>D</step><octave>4</octave></pitch>
         <duration>48</duration>
         <voice>1</voice>
         <type>quarter</type>
+        <lyric number="1"><syllabic>single</syllabic><text>dan,</text></lyric>
       </note>
       <note>
         <pitch><step>G</step><octave>4</octave></pitch>
         <duration>96</duration>
         <voice>1</voice>
         <type>half</type>
+        <lyric number="1"><syllabic>single</syllabic><text>don.</text></lyric>
       </note>
     </measure>
     <measure number="10">
@@ -492,18 +553,21 @@
         <duration>48</duration>
         <voice>1</voice>
         <type>quarter</type>
+        <lyric number="1"><syllabic>single</syllabic><text>Din,</text></lyric>
       </note>
       <note>
         <pitch><step>D</step><octave>4</octave></pitch>
         <duration>48</duration>
         <voice>1</voice>
         <type>quarter</type>
+        <lyric number="1"><syllabic>single</syllabic><text>dan,</text></lyric>
       </note>
       <note>
         <pitch><step>G</step><octave>4</octave></pitch>
         <duration>96</duration>
         <voice>1</voice>
         <type>half</type>
+        <lyric number="1"><syllabic>single</syllabic><text>don.</text></lyric>
       </note>
     </measure>
     <measure number="11">
@@ -563,30 +627,34 @@
       </note>
     </measure>
     <measure number="5">
-      <direction placement="below"><direction-type><dynamics><mf/></dynamics></direction-type></direction>
+      <direction placement="below"><direction-type><dynamics><mf/></dynamics></direction-type><voice>1</voice></direction>
       <note>
         <pitch><step>G</step><octave>3</octave></pitch>
         <duration>48</duration>
         <voice>1</voice>
         <type>quarter</type>
+        <lyric number="1"><syllabic>begin</syllabic><text>Frè</text></lyric>
       </note>
       <note>
         <pitch><step>A</step><octave>3</octave></pitch>
         <duration>48</duration>
         <voice>1</voice>
         <type>quarter</type>
+        <lyric number="1"><syllabic>end</syllabic><text>re</text></lyric>
       </note>
       <note>
         <pitch><step>B</step><octave>3</octave></pitch>
         <duration>48</duration>
         <voice>1</voice>
         <type>quarter</type>
+        <lyric number="1"><syllabic>begin</syllabic><text>Jac</text></lyric>
       </note>
       <note>
         <pitch><step>G</step><octave>3</octave></pitch>
         <duration>48</duration>
         <voice>1</voice>
         <type>quarter</type>
+        <lyric number="1"><syllabic>end</syllabic><text>ques,</text></lyric>
       </note>
     </measure>
     <measure number="6">
@@ -595,24 +663,28 @@
         <duration>48</duration>
         <voice>1</voice>
         <type>quarter</type>
+        <lyric number="1"><syllabic>begin</syllabic><text>Frè</text></lyric>
       </note>
       <note>
         <pitch><step>A</step><octave>3</octave></pitch>
         <duration>48</duration>
         <voice>1</voice>
         <type>quarter</type>
+        <lyric number="1"><syllabic>end</syllabic><text>re</text></lyric>
       </note>
       <note>
         <pitch><step>B</step><octave>3</octave></pitch>
         <duration>48</duration>
         <voice>1</voice>
         <type>quarter</type>
+        <lyric number="1"><syllabic>begin</syllabic><text>Jac</text></lyric>
       </note>
       <note>
         <pitch><step>G</step><octave>3</octave></pitch>
         <duration>48</duration>
         <voice>1</voice>
         <type>quarter</type>
+        <lyric number="1"><syllabic>end</syllabic><text>ques,</text></lyric>
       </note>
     </measure>
     <measure number="7">
@@ -621,18 +693,21 @@
         <duration>48</duration>
         <voice>1</voice>
         <type>quarter</type>
+        <lyric number="1"><syllabic>begin</syllabic><text>dor</text></lyric>
       </note>
       <note>
         <pitch><step>C</step><octave>4</octave></pitch>
         <duration>48</duration>
         <voice>1</voice>
         <type>quarter</type>
+        <lyric number="1"><syllabic>middle</syllabic><text>mez</text></lyric>
       </note>
       <note>
         <pitch><step>D</step><octave>4</octave></pitch>
         <duration>96</duration>
         <voice>1</voice>
         <type>half</type>
+        <lyric number="1"><syllabic>end</syllabic><text>vous?</text></lyric>
       </note>
     </measure>
     <measure number="8">
@@ -641,18 +716,21 @@
         <duration>48</duration>
         <voice>1</voice>
         <type>quarter</type>
+        <lyric number="1"><syllabic>begin</syllabic><text>dor</text></lyric>
       </note>
       <note>
         <pitch><step>C</step><octave>4</octave></pitch>
         <duration>48</duration>
         <voice>1</voice>
         <type>quarter</type>
+        <lyric number="1"><syllabic>middle</syllabic><text>mez</text></lyric>
       </note>
       <note>
         <pitch><step>D</step><octave>4</octave></pitch>
         <duration>96</duration>
         <voice>1</voice>
         <type>half</type>
+        <lyric number="1"><syllabic>end</syllabic><text>vous?</text></lyric>
       </note>
     </measure>
     <measure number="9">
@@ -662,24 +740,28 @@
         <voice>1</voice>
         <type>eighth</type>
         <notations><slur type="start" number="1"/></notations>
+        <lyric number="1"><syllabic>begin</syllabic><text>Son</text></lyric>
       </note>
       <note>
         <pitch><step>E</step><octave>4</octave></pitch>
         <duration>24</duration>
         <voice>1</voice>
         <type>eighth</type>
+        <lyric number="1"><syllabic>end</syllabic><text>nez</text></lyric>
       </note>
       <note>
         <pitch><step>D</step><octave>4</octave></pitch>
         <duration>24</duration>
         <voice>1</voice>
         <type>eighth</type>
+        <lyric number="1"><syllabic>single</syllabic><text>les</text></lyric>
       </note>
       <note>
         <pitch><step>C</step><octave>4</octave></pitch>
         <duration>24</duration>
         <voice>1</voice>
         <type>eighth</type>
+        <lyric number="1"><syllabic>begin</syllabic><text>ma</text></lyric>
       </note>
       <note>
         <pitch><step>B</step><octave>3</octave></pitch>
@@ -687,12 +769,14 @@
         <voice>1</voice>
         <type>quarter</type>
         <notations><slur type="stop" number="1"/></notations>
+        <lyric number="1"><syllabic>middle</syllabic><text>ti</text></lyric>
       </note>
       <note>
         <pitch><step>G</step><octave>3</octave></pitch>
         <duration>48</duration>
         <voice>1</voice>
         <type>quarter</type>
+        <lyric number="1"><syllabic>end</syllabic><text>nes!</text></lyric>
       </note>
     </measure>
     <measure number="10">
@@ -702,24 +786,28 @@
         <voice>1</voice>
         <type>eighth</type>
         <notations><slur type="start" number="2"/></notations>
+        <lyric number="1"><syllabic>begin</syllabic><text>Son</text></lyric>
       </note>
       <note>
         <pitch><step>E</step><octave>4</octave></pitch>
         <duration>24</duration>
         <voice>1</voice>
         <type>eighth</type>
+        <lyric number="1"><syllabic>end</syllabic><text>nez</text></lyric>
       </note>
       <note>
         <pitch><step>D</step><octave>4</octave></pitch>
         <duration>24</duration>
         <voice>1</voice>
         <type>eighth</type>
+        <lyric number="1"><syllabic>single</syllabic><text>les</text></lyric>
       </note>
       <note>
         <pitch><step>C</step><octave>4</octave></pitch>
         <duration>24</duration>
         <voice>1</voice>
         <type>eighth</type>
+        <lyric number="1"><syllabic>begin</syllabic><text>ma</text></lyric>
       </note>
       <note>
         <pitch><step>B</step><octave>3</octave></pitch>
@@ -727,12 +815,14 @@
         <voice>1</voice>
         <type>quarter</type>
         <notations><slur type="stop" number="2"/></notations>
+        <lyric number="1"><syllabic>middle</syllabic><text>ti</text></lyric>
       </note>
       <note>
         <pitch><step>G</step><octave>3</octave></pitch>
         <duration>48</duration>
         <voice>1</voice>
         <type>quarter</type>
+        <lyric number="1"><syllabic>end</syllabic><text>nes!</text></lyric>
       </note>
     </measure>
     <measure number="11">
@@ -741,18 +831,21 @@
         <duration>48</duration>
         <voice>1</voice>
         <type>quarter</type>
+        <lyric number="1"><syllabic>single</syllabic><text>Din,</text></lyric>
       </note>
       <note>
         <pitch><step>D</step><octave>3</octave></pitch>
         <duration>48</duration>
         <voice>1</voice>
         <type>quarter</type>
+        <lyric number="1"><syllabic>single</syllabic><text>dan,</text></lyric>
       </note>
       <note>
         <pitch><step>G</step><octave>3</octave></pitch>
         <duration>96</duration>
         <voice>1</voice>
         <type>half</type>
+        <lyric number="1"><syllabic>single</syllabic><text>don.</text></lyric>
       </note>
     </measure>
     <measure number="12">
@@ -761,18 +854,21 @@
         <duration>48</duration>
         <voice>1</voice>
         <type>quarter</type>
+        <lyric number="1"><syllabic>single</syllabic><text>Din,</text></lyric>
       </note>
       <note>
         <pitch><step>D</step><octave>3</octave></pitch>
         <duration>48</duration>
         <voice>1</voice>
         <type>quarter</type>
+        <lyric number="1"><syllabic>single</syllabic><text>dan,</text></lyric>
       </note>
       <note>
         <pitch><step>G</step><octave>3</octave></pitch>
         <duration>96</duration>
         <voice>1</voice>
         <type>half</type>
+        <lyric number="1"><syllabic>single</syllabic><text>don.</text></lyric>
       </note>
     </measure>
   </part>

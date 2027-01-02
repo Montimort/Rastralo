@@ -1,6 +1,7 @@
 /// @file
 /// @brief Tests for reading and writing MusicXML.
 
+#include "core/Lyrics.h"
 #include "core/Editor.h"
 #include "musicxml/MusicXml.h"
 
@@ -1496,4 +1497,73 @@ TEST(MusicXmlTest, Fingerings)
         for (std::size_t v = 0; v < 3; ++v)
             EXPECT_EQ(result.score.voices[v].entry, score.voices[v].entry);
     }
+}
+
+/// @brief Writes some notes with lyrics as MusicXML.
+/// @param lyrics The "lyric" elements of each note.
+/// @return The file.
+static std::string songXml(const std::vector<std::string>& lyrics)
+{
+    std::string notes;
+    for (const std::string& lyric : lyrics)
+        notes += "<note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration>"
+                 "<voice>1</voice>" + lyric + "</note>";
+    return "<score-partwise><part-list><score-part id='P1'><part-name/></score-part></part-list>"
+           "<part id='P1'><measure number='1'><attributes><divisions>1</divisions></attributes>"
+           + notes + "</measure></part></score-partwise>";
+}
+
+TEST(MusicXmlTest, Lyrics)
+{
+    Score score;
+    score.voices.resize(2);
+    score.voices[1].entry.sharesStaff = true;
+    for (Voice& voice : score.voices)
+        for (int i = 0; i < 9; ++i)
+            voice.events.push_back({{{28 + i, 0}}, {i == 3 ? 1 : 4}}); // one goes over the barline
+    for (const char* text :
+         {"A-ma-zing grace, how sweet the sound", "Ah__ oh * ah_ yes", "a-__men a & <b> \xc3\xbc~x",
+          "*4 a-b-c", "a b * * * c-d-_-e", "* a * * b"})
+    {
+        SCOPED_TRACE(text);
+        setLyrics(score.voices[0].events, 0, parseLyrics(text));
+        setLyrics(score.voices[1].events, 0, parseLyrics("la la la"));
+        setLyrics(score.voices[1].events, 8, parseLyrics(text));
+        const auto result = loadText(musicxml::toXml(score));
+        EXPECT_TRUE(result.warnings.empty());
+        ASSERT_EQ(result.score.voices.size(), 2u);
+        for (std::size_t v = 0; v < 2; ++v)
+            EXPECT_EQ(result.score.voices[v].events, score.voices[v].events);
+    }
+}
+
+TEST(MusicXmlTest, LyricsOfOtherPrograms)
+{
+    const auto verse = [](const musicxml::ImportResult& result, int number) {
+        return formatLyrics(lyricsOf(result.score.voices[0].events, number)).text;
+    };
+    // Only the start of a line is marked, and nothing where a word goes on.
+    auto result = loadText(songXml(
+        {"<lyric><syllabic>single</syllabic><text>Ah</text><extend/></lyric>", "",
+         "<lyric><syllabic>begin</syllabic><text>a</text></lyric>", "", "",
+         "<lyric><syllabic>end</syllabic><text>men</text></lyric>", "",
+         "<lyric><syllabic>begin</syllabic><text>cut</text></lyric>", ""}));
+    EXPECT_TRUE(result.warnings.empty());
+    EXPECT_EQ(verse(result, 0), "Ah_ a-__men * cut-");
+
+    // Names of verses, two words on a note, and no "syllabic"
+    result = loadText(songXml(
+        {"<lyric number='part1verse2'><text>two</text></lyric>"
+         "<lyric number='part1verse1'><text>o</text><elision> </elision><text>ne</text></lyric>"
+         "<lyric number='chorus'><text>three</text></lyric>"}));
+    EXPECT_EQ(verse(result, 0), "o~ne");
+    EXPECT_EQ(verse(result, 1), "two");
+    EXPECT_EQ(verse(result, 2), "three");
+
+    std::string many;
+    for (int i = 1; i <= 10; ++i)
+        many += "<lyric number='" + std::to_string(i) + "'><text>x</text></lyric>";
+    result = loadText(songXml({many}));
+    EXPECT_EQ(result.warnings.size(), 1u);
+    EXPECT_EQ(result.score.voices[0].events[0].lyrics.size(), 9u);
 }

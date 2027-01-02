@@ -1,5 +1,7 @@
 #include "core/Editor.h"
 
+#include "core/Lyrics.h"
+
 #include <algorithm>
 #include <cstdlib>
 #include <functional>
@@ -1657,6 +1659,38 @@ void Editor::setText(const std::string& text)
     else
         m_state.score.markTexts[*m_state.mark] = text;
     notify();
+}
+
+std::vector<std::string> Editor::lyrics() const
+{
+    std::vector<std::string> result;
+    result.reserve(kMaxVerses);
+    for (int verse = 0; verse < kMaxVerses; ++verse)
+        result.push_back(formatLyrics(lyricsOf(events(), verse)).text);
+    return result;
+}
+
+void Editor::setLyrics(const std::vector<std::string>& verses)
+{
+    const std::vector<std::string> before = lyrics();
+    if (verses == before)
+        return;
+    checkpoint();
+    // The others stay exactly as they are, even if the text cannot express all of it.
+    for (std::size_t verse = 0; verse < std::min(verses.size(), before.size()); ++verse)
+        if (verses[verse] != before[verse])
+            ::setLyrics(activeEvents(), static_cast<int>(verse), parseLyrics(verses[verse]));
+    notify();
+}
+
+std::size_t Editor::lyricsPosition(int verse) const
+{
+    const auto range = currentRange();
+    const LyricsText lyrics = formatLyrics(lyricsOf(events(), verse));
+    const std::vector<std::size_t> notes = sungNotes(events());
+    const auto note = static_cast<std::size_t>(
+        std::lower_bound(notes.begin(), notes.end(), range ? range->first : 0) - notes.begin());
+    return note < lyrics.starts.size() ? lyrics.starts[note] : lyrics.text.size();
 }
 
 std::pair<int, int> Editor::measuresForEnding() const

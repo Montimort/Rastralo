@@ -235,6 +235,56 @@ constexpr std::pair<Articulation, const char*> kArticulationNames[] = {
     {Articulation::Accent, "accent"},
     {Articulation::Marcato, "strong-accent"}};
 
+/// @brief Writes the syllables of a note.
+/// @param events The events of its voice.
+/// @param event  Index of the note.
+/// @return The XML.
+std::string lyricsXml(const std::vector<Event>& events, std::size_t event)
+{
+    std::string result;
+    for (const auto& entry : events[event].lyrics)
+    {
+        const int verse = entry.first;
+        const Syllable& syllable = entry.second;
+        bool isInWord = false; // whether a syllable of the same word is before this one
+        for (std::size_t i = event; i-- > 0;)
+            if (const auto found = events[i].lyrics.find(verse);
+                found != events[i].lyrics.end() && !found->second.isHeld)
+            {
+                isInWord = found->second.joinsNext;
+                break;
+            }
+        if (syllable.isHeld && isInWord)
+            continue; // the hyphen shows this
+
+        std::size_t next = event + 1;
+        while (next < events.size() && !events[next].isRest() && !isSung(events, next))
+            ++next; // tied
+        bool goesOn = false;
+        if (next < events.size())
+            if (const auto found = events[next].lyrics.find(verse);
+                found != events[next].lyrics.end())
+                goesOn = found->second.isHeld;
+
+        result += "        <lyric number=\"" + std::to_string(verse + 1) + "\">";
+        if (syllable.isHeld)
+        {
+            result += std::string("<extend type=\"") + (goesOn ? "continue" : "stop") + "\"/>";
+        }
+        else
+        {
+            const char* const syllabic = isInWord ? (syllable.joinsNext ? "middle" : "end")
+                                                  : (syllable.joinsNext ? "begin" : "single");
+            result += std::string("<syllabic>") + syllabic + "</syllabic><text>"
+                      + escaped(syllable.text) + "</text>";
+            if (goesOn && !syllable.joinsNext)
+                result += "<extend type=\"start\"/>";
+        }
+        result += "</lyric>\n";
+    }
+    return result;
+}
+
 /// @brief Writes a note, chord or rest, with its loudness marking.
 /// @param out    Receives the XML.
 /// @param part   The symbol to write.
@@ -330,6 +380,8 @@ void writePart(std::ostream& out, const Part& part, const std::vector<Event>& ev
                 out << "<tied type=\"start\"/>";
             out << marks << "</notations>\n";
         }
+        if (i == 0 && !part.continuation)
+            out << lyricsXml(events, part.event);
         out << "      </note>\n";
     }
 }
@@ -674,6 +726,8 @@ struct Item
     bool hasFermata = false;         ///< Whether there is a fermata.
     std::set<Articulation> articulations; ///< How to play it.
     std::string text;                ///< Text in UTF-8, set by attachTexts().
+    std::map<int, Syllable> lyrics;  ///< The syllables by verse.
+    std::set<int> heldVerses;        ///< Verses where a line follows the syllable.
     int triplet = 0;                 ///< As in NoteValue; may be wrong or incomplete.
 };
 
@@ -1088,7 +1142,7 @@ private:
     /// @brief Tells the user that markings were left out.
     void warnMarkings()
     {
-        warn("Lyrics and other markings were left out.");
+        warn("Some markings were left out.");
     }
 
     /// @brief Tells the user that endings were left out.
@@ -1824,7 +1878,7 @@ private:
             }
             else if (c->GetName() == "lyric")
             {
-                warnMarkings();
+                readLyric(c, part, item);
             }
             else if (c->GetName() == "notations")
             {
@@ -1839,6 +1893,101 @@ private:
                     if (n->GetName() == "articulations")
                         readArticulations(n, item);
                 readSlurs(c, part, key, line.items.size() - 1);
+            }
+        }
+    }
+
+    /// @brief Finds out which verse a syllable belongs to.
+    /// @param number The number in the file, which some programs replace by a name.
+    /// @param part   Index of the part.
+    /// @return The verse from 0; nothing if there are too many.
+    std::optional<int> verseOf(wxString number, int part)
+    {
+        if (number.empty())
+            number = "1";
+        std::map<wxString, int>& verses = m_verses[part];
+        if (const auto known = verses.find(number); known != verses.end())
+            return known->second;
+        // The number may be at the end, as in "part1verse2".
+        std::size_t digits = number.length();
+        while (digits > 0 && wxIsdigit(number[digits - 1]))
+            --digits;
+        const auto isFree = [&](int verse) {
+            return verse >= 0 && verse < kMaxVerses
+                   && std::none_of(verses.begin(), verses.end(),
+                                   [&](const auto& entry) { return entry.second == verse; });
+        };
+        int verse = toInt(number.Mid(digits), 0) - 1;
+        if (!isFree(verse))
+            for (verse = 0; verse < kMaxVerses && !isFree(verse);)
+                ++verse;
+        if (verse == kMaxVerses)
+            return std::nullopt;
+        verses[number] = verse;
+        return verse;
+    }
+
+    /// @brief Reads a syllable.
+    /// @param node The "lyric" element.
+    /// @param part Index of the part.
+    /// @param item The note, which receives it unless it has one in this verse.
+    void readLyric(const wxXmlNode* node, int part, Item& item)
+    {
+        Syllable syllable;
+        bool isHeld = false;
+        for (const wxXmlNode* c = node->GetChildren(); c; c = c->GetNext())
+        {
+            if (c->GetName() == "text")
+                syllable.text += onOneLine(c->GetNodeContent());
+            else if (c->GetName() == "elision") // joins two words on a note
+                syllable.text += " ";
+            else if (c->GetName() == "syllabic")
+                syllable.joinsNext = trimmed(c->GetNodeContent()) == "begin"
+                                     || trimmed(c->GetNodeContent()) == "middle";
+            else if (c->GetName() == "extend")
+                isHeld = true;
+            else if (c->GetName() == "humming" || c->GetName() == "laughing")
+                warnMarkings();
+        }
+        syllable.text = trimmed(wxString::FromUTF8(syllable.text)).utf8_string();
+        syllable.isHeld = isHeld && syllable.text.empty();
+        if (syllable.isEmpty())
+            return;
+        const auto verse = verseOf(node->GetAttribute("number"), part);
+        if (!verse)
+        {
+            warn("Only nine verses of lyrics were loaded.");
+            return;
+        }
+        if (item.lyrics.try_emplace(*verse, syllable).second && isHeld && !syllable.isHeld)
+            item.heldVerses.insert(*verse);
+    }
+
+    /// @brief Marks the notes that a syllable is held for, which most files leave out.
+    /// @param events The events of a voice with their lyrics.
+    /// @param held   Verses with a line behind the syllable, by index of the event.
+    static void holdSyllables(std::vector<Event>& events,
+                              const std::map<std::size_t, std::set<int>>& held)
+    {
+        for (std::size_t i = 0; i < events.size(); ++i)
+        {
+            const std::map<int, Syllable> lyrics = events[i].lyrics;
+            for (const auto& [verse, syllable] : lyrics)
+            {
+                const auto lines = held.find(i);
+                const bool hasLine = lines != held.end() && lines->second.count(verse) > 0;
+                if (syllable.isHeld || (!hasLine && !syllable.joinsNext))
+                    continue;
+                std::vector<std::size_t> notes;
+                std::size_t next = i + 1;
+                for (; next < events.size() && events[next].lyrics.count(verse) == 0
+                       && !events[next].isRest(); ++next)
+                    if (isSung(events, next))
+                        notes.push_back(next);
+                // A word needs to go on. Otherwise, the rest of it is missing.
+                if (hasLine || (next < events.size() && !events[next].isRest()))
+                    for (const std::size_t note : notes)
+                        events[note].lyrics[verse] = {"", false, true};
             }
         }
     }
@@ -2250,6 +2399,7 @@ private:
 
         std::vector<Event> events;
         std::vector<Place> places(line.items.size());
+        std::map<std::size_t, std::set<int>> held; // syllables with a line, by event
         int cursor = 0;
         for (std::size_t i = 0; i < spans.size(); ++i)
         {
@@ -2288,7 +2438,7 @@ private:
                                                  && contains(b.item->tieStops, p);
                                       })
                        && b.item->dynamic == Dynamic::None && b.item->text.empty()
-                       && b.item->articulations.empty()
+                       && b.item->articulations.empty() && b.item->lyrics.empty()
                        && !a.item->hasFermata
                        && b.item->hairpin == first.item->hairpin;
             };
@@ -2325,6 +2475,8 @@ private:
             events[firstEvent].dynamic = first.item->dynamic;
             events[firstEvent].text = first.item->text;
             events[firstEvent].articulations = first.item->articulations;
+            events[firstEvent].lyrics = first.item->lyrics;
+            held[firstEvent] = first.item->heldVerses;
             events.back().hasFermata = spans[last].item->hasFermata;
             for (std::size_t e = firstEvent; e < events.size(); ++e)
             {
@@ -2339,6 +2491,7 @@ private:
         }
         attachSlurs(events, line, places);
         tidyJoins(events);
+        holdSyllables(events, held);
         return events;
     }
 
@@ -2353,6 +2506,7 @@ private:
     std::vector<FoundTempo> m_tempos;            ///< All tempos in the file.
     std::map<wxString, std::string> m_names;     ///< Names of the parts, by id.
     std::map<wxString, int> m_volumes;           ///< Volumes of the parts in percent, by id.
+    std::map<int, std::map<wxString, int>> m_verses; ///< By part, and by number in the file.
     std::set<wxString> m_withFingerings; ///< Voices that show them, as in #kFingeringsField.
     std::map<wxString, VoiceEntry> m_secondVoices; ///< Of voices on a shared staff, by part id.
     std::vector<wxString> m_partIds;             ///< Ids of the parts, in their order.

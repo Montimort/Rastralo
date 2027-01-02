@@ -154,12 +154,36 @@ public:
         double y = 0;          ///< Centre, relative to the lowest staff line.
     };
 
+    /// @brief A syllable below or above its note.
+    struct PlacedSyllable
+    {
+        std::string text;        ///< The syllable in UTF-8.
+        int voice = 0;           ///< Index of the voice.
+        std::size_t event = 0;   ///< Index of the event.
+        int verse = 0;           ///< The verse, from 0.
+        int row = 0;             ///< Its row within the system; see lyricsY().
+        double x = 0;            ///< Centre.
+        double width = 0;        ///< Space for it.
+        bool isNumbered = false; ///< Whether the number of the verse is before it.
+    };
+
+    /// @brief The space between syllables of a word, or the line behind one that is held.
+    struct PlacedLyricsLine
+    {
+        int voice = 0;         ///< Index of the voice.
+        int row = 0;           ///< Its row within the system; see lyricsY().
+        double left = 0;       ///< Left end.
+        double right = 0;      ///< Right end.
+        bool isHyphen = false; ///< Whether there are hyphens instead of a line.
+    };
+
     /// @brief What a fermata, sign or text belongs to.
     struct Element
     {
         int voice = -1;        ///< Index of the voice in the layout; negative for a sign.
         std::size_t event = 0; ///< Index of the event.
         MarkPlace mark{};      ///< The sign, unless there is a voice.
+        std::optional<int> verse{}; ///< The verse, if it is a syllable.
     };
 
     /// @brief Several bars of rest in all voices, written as one with their number.
@@ -211,6 +235,10 @@ public:
         std::vector<PlacedTriplet> triplets; ///< The triplets of all voices.
         std::vector<PlacedSlur> slurs;    ///< The slurs of all voices.
         std::vector<PlacedFingering> fingerings; ///< The fingerings of all voices.
+        std::vector<PlacedSyllable> syllables; ///< The lyrics of all voices.
+        std::vector<PlacedLyricsLine> lyricsLines; ///< What connects them.
+        std::vector<double> lyricsTops;   ///< Top of the first row of lyrics, by voice.
+        std::vector<int> lyricsRows;      ///< Number of rows of lyrics, by voice.
         std::vector<PlacedFermata> fermatas; ///< The fermatas of all voices.
         std::vector<PlacedSign> signs;    ///< The signs above the bars.
         std::vector<PlacedSign> repeats;  ///< Starts and ends of repeats, across all staves.
@@ -262,6 +290,13 @@ public:
     /// @param width   Available width, including the margins.
     /// @param purpose What the layout is for.
     ScoreLayout(const Score& score, double width, Purpose purpose);
+
+    /// @brief Finds a row of lyrics.
+    /// @param system The line of music.
+    /// @param voice  Index of the voice in the layout.
+    /// @param row    The row, from 0.
+    /// @return Its centre.
+    static double lyricsY(const System& system, int voice, int row);
 
     /// @brief Gives access to the score.
     /// @return The score as it was arranged, without hidden voices.
@@ -550,6 +585,17 @@ private:
     /// @param system Contains the notes and slurs, and receives the fingerings.
     void placeFingerings(System& system) const;
 
+    /// @brief Places the lyrics horizontally.
+    /// @param system Contains the notes and barlines, and receives the lyrics.
+    void placeLyrics(System& system) const;
+
+    /// @brief Draws the lyrics.
+    /// @param gc         Where to draw.
+    /// @param system     The line of music.
+    /// @param highlights The events in other colours.
+    void drawLyrics(wxGraphicsContext& gc, const System& system,
+                    const std::vector<Highlight>& highlights) const;
+
     /// @brief Places the fermatas, and the texts of notes and rests above everything else.
     /// @param system Contains the notes, slurs and fingerings, and receives the fermatas and texts.
     void placeAnnotations(System& system) const;
@@ -628,6 +674,7 @@ private:
     std::vector<Instrument> m_instruments; ///< See instruments().
     std::vector<int> m_staves;            ///< Index of the staff, by voice.
     std::vector<bool> m_hasDynamicsAbove; ///< Whether loudness markings are above, by voice.
+    std::vector<bool> m_hasLyricsAbove; ///< Whether the lyrics of a voice are above its staff.
     std::vector<std::vector<Side>> m_sides; ///< Where a voice makes room, by voice and event.
     bool m_hasHiddenVoices = false;       ///< Whether voices of the score are left out.
     Purpose m_purpose = Purpose::Editing; ///< What the layout is for.

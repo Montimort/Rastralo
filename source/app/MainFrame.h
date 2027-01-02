@@ -137,6 +137,10 @@ private:
     /// @brief Lets the user edit the text of the selected sign, note or rest.
     void editText();
 
+    /// @brief Lets the user edit the lyrics of the selected voice.
+    /// @param verse The verse to start with, from 0.
+    void editLyrics(int verse);
+
     /// @brief Lets the user edit the voices and their instruments, and choose the shown ones.
     /// @param voice Index of the voice to start with.
     void editVoices(int voice);

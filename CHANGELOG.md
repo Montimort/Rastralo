@@ -11,7 +11,8 @@
 - **Transposing instruments:** choose an instrument such as a trumpet in B♭, a horn in F or an alto saxophone for each voice under **Edit voices**. The notes stay as the player reads them, sound at the right pitch, and each staff has its own key signature.
 - **Concert pitch:** this button on the Score tab shows all voices as they sound. It also turns a melody for the piano into a part for a trumpet; the help describes how.
 - **Fingerings:** for a trumpet, cornet or flugelhorn in B♭, the valves to press can stand above the notes. Tick **Fingerings** for the voice under **Edit voices**.
-- **MusicXML:** instruments are saved, and also read from files of other programs.
+- **Lyrics:** type or paste the text of a song with **Lyrics** on the Markings tab, in up to nine verses for each voice. Rastralo puts the syllables below the notes, draws hyphens and lines, and makes space where it is needed. The new demo "Amazing Grace" has three verses, and "Frère Jacques" now has its text.
+- **MusicXML:** instruments and lyrics are saved, and also read from files of other programs.
 
 ### Changed
 
@@ -23,7 +24,7 @@
 
 ### Good to know
 
-- Version 0.2.0 does not know transposing instruments. It plays their notes as they are written, so they sound too high or too low, and it loses the instruments when saving.
+- Version 0.2.0 does not know transposing instruments. It plays their notes as they are written, so they sound too high or too low, and it loses the instruments when saving. It leaves out lyrics as well.
 
 ## v0.2.0
 

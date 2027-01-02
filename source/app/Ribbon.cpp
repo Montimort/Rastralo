@@ -2,6 +2,7 @@
 
 #include "app/KeyNames.h"
 #include "app/PianoSettings.h"
+#include "core/Lyrics.h"
 #include "layout/Glyphs.h"
 
 #include <wx/checkbox.h>
@@ -948,6 +949,17 @@ void Ribbon::createMarkingsPage()
               "To change it later, double-click it on the page",
               [this] { CallAfter(m_commands.editText); }, {},
               [this] { return m_editor.canHaveText(); });
+    const auto lyricsIcon = drawIcon([](wxGraphicsContext& gc, const wxColour& colour) {
+        constexpr double sp = 7;
+        glyphs::setColour(gc, colour, sp);
+        glyphs::noteHead(gc, kMiddle, 12, sp, 4);
+        drawText(gc, colour, "la", 15, true);
+    });
+    addButton(addGroup(page, "Song", lyricsIcon), "Lyrics", lyricsIcon,
+              "Text to sing below the notes of the selected voice, in several verses (Ctrl+K).\n"
+              "To change it later, double-click it on the page",
+              [this] { CallAfter(m_commands.editLyrics); }, {},
+              [this] { return !sungNotes(m_editor.events()).empty(); });
 
     // Each sign above a note head
     const auto articulationIcon = [this](Articulation articulation) {

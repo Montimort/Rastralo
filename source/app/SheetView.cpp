@@ -107,7 +107,11 @@ wxRect2DDouble SheetView::playedArea(const ScoreLayout::Moment& moment) const
 {
     const ScoreLayout::System& system = m_pages.music().systems()[moment.system];
     const double top = system.staffBottoms.front() - 5.5 * kSpace;
-    const double bottom = system.staffBottoms.back() + 1.5 * kSpace;
+    double bottom = system.staffBottoms.back() + 1.5 * kSpace;
+    for (std::size_t v = 0; v < system.lyricsRows.size(); ++v)
+        if (const int rows = system.lyricsRows[v]; rows > 0)
+            bottom = std::max(bottom, ScoreLayout::lyricsY(system, static_cast<int>(v), rows - 1)
+                                          + 1.2 * kSpace);
     return {moment.x - 1.2 * kSpace, top, 2.4 * kSpace, bottom - top};
 }
 
@@ -442,7 +446,9 @@ void SheetView::onDoubleClick(wxMouseEvent& event)
     if (const auto element = place ? elementAt(*place) : std::nullopt)
     {
         select(*element);
-        if (onTextActivated)
+        if (element->verse && onLyricsActivated)
+            onLyricsActivated(*element->verse);
+        else if (!element->verse && onTextActivated)
             onTextActivated();
         return;
     }

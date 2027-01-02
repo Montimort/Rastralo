@@ -5,7 +5,9 @@
 #include "app/AppIcon.h"
 #include "app/DataFile.h"
 #include "app/HeadingDialog.h"
+#include "app/LyricsDialog.h"
 #include "app/PageSetupDialog.h"
+#include "core/Lyrics.h"
 #include "musicxml/MusicXml.h"
 #ifdef RASTRALO_HAS_PDF
 #include "app/PdfExport.h"
@@ -172,6 +174,7 @@ MainFrame::MainFrame()
     };
     m_sheet->onHeadingActivated = [this] { editHeading(); };
     m_sheet->onTextActivated = [this] { editText(); };
+    m_sheet->onLyricsActivated = [this](int verse) { editLyrics(verse); };
     m_sheet->onNameActivated = [this](int voice) { editVoices(voice); };
     m_piano->onKey = [this](int midi) {
         m_editor.pressKey(midi);
@@ -232,6 +235,7 @@ void MainFrame::createRibbon()
     commands.editHeading = [this] { editHeading(); };
     commands.transposeScore = [this] { transposeScore(); };
     commands.editText = [this] { editText(); };
+    commands.editLyrics = [this] { editLyrics(0); };
     commands.editVoices = [this] { editVoices(m_editor.voice()); };
     commands.editVolumes = [this] { editVolumes(); };
     commands.cut = [this] { m_editor.cut(); };
@@ -337,6 +341,7 @@ void MainFrame::createShortcuts()
     addInput('M', [](Editor::Input& input) { input.change = !input.change; });
     add(wxACCEL_CTRL, 'R', [this] { m_editor.insertRest(); });
     add(wxACCEL_CTRL, 'L', [this] { m_editor.toggleTie(); });
+    add(wxACCEL_CTRL, 'K', [this] { editLyrics(0); });
     add(wxACCEL_CTRL, 'B', [this] { m_editor.toggleSlur(); });
     add(wxACCEL_CTRL, 'F', [this] { m_editor.toggleFermata(); });
 
@@ -515,6 +520,16 @@ void MainFrame::editText()
                              "Text", wxString::FromUTF8(m_editor.text()));
     if (dialog.ShowModal() == wxID_OK)
         m_editor.setText(dialog.GetValue().Trim(true).Trim(false).utf8_string());
+}
+
+void MainFrame::editLyrics(int verse)
+{
+    const std::size_t notes = sungNotes(m_editor.events()).size();
+    if (notes == 0)
+        return;
+    LyricsDialog dialog(this, m_editor.lyrics(), notes, verse, m_editor.lyricsPosition(verse));
+    if (dialog.ShowModal() == wxID_OK)
+        m_editor.setLyrics(dialog.verses());
 }
 
 void MainFrame::editVoices(int voice)

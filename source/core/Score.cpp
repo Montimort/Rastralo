@@ -726,6 +726,14 @@ bool isTiedFromPrevious(const std::vector<Event>& events, std::size_t event, con
     return event > 0 && contains(events[event - 1].ties, pitch);
 }
 
+bool isSung(const std::vector<Event>& events, std::size_t event)
+{
+    const std::vector<Pitch>& pitches = events[event].pitches;
+    return std::any_of(pitches.begin(), pitches.end(), [&](const Pitch& pitch) {
+        return !isTiedFromPrevious(events, event, pitch);
+    });
+}
+
 bool excludeEachOther(Articulation a, Articulation b)
 {
     const auto are = [&](Articulation first, Articulation second) {
@@ -751,6 +759,8 @@ void tidyJoins(std::vector<Event>& events)
         }
         if (event.isRest())
             event.articulations.clear();
+        if (!event.lyrics.empty() && !isSung(events, i))
+            event.lyrics.clear();
         event.isSlurred = event.isSlurred && i + 1 < events.size();
         event.startsSlur = event.startsSlur && event.isSlurred;
     }
