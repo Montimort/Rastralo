@@ -144,6 +144,16 @@ public:
         MarkPlace mark{};      ///< The sign, if it belongs to one.
     };
 
+    /// @brief A fingering above a note. Those of a voice are in a straight line.
+    struct PlacedFingering
+    {
+        std::string text;      ///< See fingeringOf().
+        int voice = 0;         ///< Index of the voice.
+        std::size_t event = 0; ///< Index of the event.
+        double x = 0;          ///< Centre.
+        double y = 0;          ///< Centre, relative to the lowest staff line.
+    };
+
     /// @brief What a fermata, sign or text belongs to.
     struct Element
     {
@@ -200,6 +210,7 @@ public:
         std::vector<Beam> beams;          ///< The beams of all voices.
         std::vector<PlacedTriplet> triplets; ///< The triplets of all voices.
         std::vector<PlacedSlur> slurs;    ///< The slurs of all voices.
+        std::vector<PlacedFingering> fingerings; ///< The fingerings of all voices.
         std::vector<PlacedFermata> fermatas; ///< The fermatas of all voices.
         std::vector<PlacedSign> signs;    ///< The signs above the bars.
         std::vector<PlacedSign> repeats;  ///< Starts and ends of repeats, across all staves.
@@ -528,15 +539,19 @@ private:
     void placeSlurs(System& system, const std::vector<std::vector<Slur>>& slurs) const;
 
     /// @brief Finds the free space above a voice.
-    /// @param system The notes, slurs, fermatas and texts placed so far.
+    /// @param system The notes, slurs, fingerings, fermatas and texts placed so far.
     /// @param voice  Index of the voice.
     /// @param left   Left end of the space.
     /// @param right  Right end of the space.
     /// @return Its lower edge, relative to the lowest staff line; at least above the staff.
     double freeAbove(const System& system, int voice, double left, double right) const;
 
+    /// @brief Places the fingerings, in a straight line for each voice.
+    /// @param system Contains the notes and slurs, and receives the fingerings.
+    void placeFingerings(System& system) const;
+
     /// @brief Places the fermatas, and the texts of notes and rests above everything else.
-    /// @param system Contains the notes and slurs, and receives the fermatas and texts.
+    /// @param system Contains the notes, slurs and fingerings, and receives the fermatas and texts.
     void placeAnnotations(System& system) const;
 
     /// @brief Places the repeats, and the signs above the bars and their texts horizontally.

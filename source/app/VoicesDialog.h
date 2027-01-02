@@ -12,11 +12,10 @@ class wxCheckBox;
 class wxChoice;
 class wxFlexGridSizer;
 class wxScrolledWindow;
-class wxSlider;
 class wxTextCtrl;
 
 /// @brief Lets the user add, remove and reorder the voices, name them, choose their instruments
-/// and which ones are shown, and set their volumes.
+///        and which ones are shown.
 ///
 /// The dialog puts a plan of its own together and leaves the score alone until it is closed
 /// with OK. Everything the user did then takes a single step, which one undo takes back.
@@ -33,12 +32,6 @@ public:
     /// @return One entry for each voice, from top to bottom.
     std::vector<Editor::VoicePlan> plan();
 
-    /// @brief Collects the names, volumes and visibility of the voices, in their order.
-    /// @return One entry for each voice.
-    std::vector<VoiceEntry> entries();
-
-    std::function<void()> onVolumeChanged; ///< Called while the user moves a slider.
-
 private:
     /// @brief Reads the controls into the plan.
     void collect();
@@ -51,8 +44,11 @@ private:
     /// @param row Index of the row.
     void addRow(std::size_t row);
 
+    /// @brief Makes the list, and the dialog if necessary, high enough for the rows, up to a limit.
+    void growList();
+
     /// @brief Allows only those voices to share a staff that have a free place above them. They
-    ///        get the instrument of the upper one.
+    ///        get the instrument of the upper one. Fingerings depend on the instrument.
     void updateStaves();
 
     /// @brief Puts the rows into another order. Voices that share a staff stay together.
@@ -70,5 +66,5 @@ private:
     std::vector<wxCheckBox*> m_shares;     ///< Whether each voice is on the staff above.
     std::vector<wxTextCtrl*> m_fields;     ///< The field for the name of each voice.
     std::vector<wxChoice*> m_instruments;  ///< The instrument of each voice, by InstrumentKind.
-    std::vector<wxSlider*> m_volumes;      ///< The volume of each voice, in percent.
+    std::vector<wxCheckBox*> m_fingerings; ///< Whether each voice shows fingerings.
 };

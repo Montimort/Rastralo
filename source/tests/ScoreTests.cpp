@@ -3463,3 +3463,45 @@ TEST(InstrumentTest, TiesSurviveRewriting)
     EXPECT_EQ(events[0].ties, events[0].pitches);
     EXPECT_EQ(events[1].pitches, events[0].pitches); // although E major would write A sharp
 }
+
+TEST(FingeringTest, UsualOnes)
+{
+    const auto of = [](int written) { return fingeringOf(InstrumentKind::TrumpetBFlat, written); };
+    EXPECT_EQ(of(53), "");
+    EXPECT_EQ(of(54), "1 2 3"); // F sharp 3
+    EXPECT_EQ(of(55), "1 3");
+    std::string scale;
+    for (const int midi : {60, 62, 64, 65, 67, 69, 71, 72, 74, 76, 77, 79, 81, 83, 84})
+        scale += of(midi) + ",";
+    EXPECT_EQ(scale, "0,1 3,1 2,1,0,1 2,2,0,1,0,1,0,1 2,2,0,");
+    std::string sharps;
+    for (const int midi : {61, 63, 66, 68, 70, 73, 75, 78, 80, 82})
+        sharps += of(midi) + ",";
+    EXPECT_EQ(sharps, "1 2 3,2 3,2,2 3,1,1 2,2,2,2 3,1,");
+    EXPECT_EQ(of(85), "");
+    for (const InstrumentInfo& info : allInstruments())
+        EXPECT_EQ(fingeringOf(info.kind, 60), hasFingerings(info.kind) ? "0" : "") << info.name;
+}
+
+TEST(FingeringTest, WhichNotesHaveOne)
+{
+    Score score;
+    Voice& voice = score.voices[0];
+    const Pitch d{29, 0};
+    voice.events = {{{d}, {4}}, {{d}, {4}}, {{}, {4}}, {{d, {31, 0}}, {4}}};
+    voice.events[0].ties = {d};
+    voice.entry.instrument = InstrumentKind::TrumpetBFlat;
+    const auto all = [&] {
+        std::string result;
+        for (std::size_t i = 0; i < voice.events.size(); ++i)
+            result += fingeringAt(score, 0, i) + ",";
+        return result;
+    };
+    EXPECT_EQ(all(), ",,,,"); // off at first
+    voice.entry.showsFingerings = true;
+    EXPECT_EQ(all(), "1 3,,,,"); // no tied note, rest or chord
+    setConcertPitch(score, true);
+    EXPECT_EQ(all(), "1 3,,,,"); // still what the player reads
+    voice.entry.instrument = InstrumentKind::HornF;
+    EXPECT_EQ(all(), ",,,,");
+}

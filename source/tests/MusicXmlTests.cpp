@@ -1470,3 +1470,30 @@ TEST(MusicXmlTest, InstrumentsInForeignFiles)
     EXPECT_EQ(kindOf(result), InstrumentKind::ClarinetBFlat);
     EXPECT_EQ(soundsOf(result), (std::vector<int>{70, 69}));
 }
+
+TEST(MusicXmlTest, Fingerings)
+{
+    Score score;
+    score.voices.resize(3);
+    for (Voice& voice : score.voices)
+    {
+        voice.events = {{{{28, 0}}, {1}}, {{{29, 0}}, {1}}};
+        voice.entry.instrument = InstrumentKind::TrumpetBFlat;
+    }
+    score.voices[1].entry.sharesStaff = true;
+    for (int shown = 0; shown < 8; ++shown)
+    {
+        SCOPED_TRACE(shown);
+        for (std::size_t v = 0; v < 3; ++v)
+            score.voices[v].entry.showsFingerings = (shown >> v & 1) != 0;
+        const std::string xml = musicxml::toXml(score);
+        EXPECT_EQ(xml.find("<technical><fingering>1 3</fingering></technical>")
+                      != std::string::npos,
+                  shown != 0);
+        const auto result = loadText(xml);
+        EXPECT_TRUE(result.warnings.empty());
+        ASSERT_EQ(result.score.voices.size(), 3u);
+        for (std::size_t v = 0; v < 3; ++v)
+            EXPECT_EQ(result.score.voices[v].entry, score.voices[v].entry);
+    }
+}

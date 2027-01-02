@@ -272,6 +272,26 @@ const InstrumentInfo& infoOf(InstrumentKind kind)
     return allInstruments()[static_cast<std::size_t>(kind)];
 }
 
+bool hasFingerings(InstrumentKind kind)
+{
+    return kind == InstrumentKind::TrumpetBFlat || kind == InstrumentKind::CornetBFlat
+           || kind == InstrumentKind::FlugelhornBFlat;
+}
+
+std::string fingeringOf(InstrumentKind kind, int written)
+{
+    constexpr int kLowest = 54; // F sharp 3
+    static const std::vector<const char*> fingerings{
+        "1 2 3", "1 3", "2 3", "1 2", "1", "2",                                  // to B3
+        "0", "1 2 3", "1 3", "2 3", "1 2", "1", "2", "0", "2 3", "1 2", "1", "2", // to B4
+        "0", "1 2", "1", "2", "0", "1", "2", "0", "2 3", "1 2", "1", "2",         // to B5
+        "0"};
+    const int index = written - kLowest;
+    if (!hasFingerings(kind) || index < 0 || index >= static_cast<int>(fingerings.size()))
+        return {};
+    return fingerings[static_cast<std::size_t>(index)];
+}
+
 KeySignature InstrumentInfo::writtenKey(KeySignature concert) const
 {
     // Seven fifths up are a semitone, apart from octaves. Of the distances that lead to the same
@@ -1020,4 +1040,17 @@ std::vector<std::vector<std::size_t>> beamGroups(const Score& score, const Measu
              beamGroupsOf(score, measure, voice, byVoice[voice]))
             groups.push_back(std::move(group));
     return groups;
+}
+
+std::string fingeringAt(const Score& score, std::size_t voice, std::size_t event)
+{
+    const VoiceEntry& entry = score.voices[voice].entry;
+    const std::vector<Event>& events = score.voices[voice].events;
+    const std::vector<Pitch>& pitches = events[event].pitches;
+    if (!entry.showsFingerings || pitches.size() != 1
+        || isTiedFromPrevious(events, event, pitches.front()))
+        return {};
+    // In concert pitch, the player still reads another note than the one on the sheet.
+    const int written = score.soundOf(voice, pitches.front()) - infoOf(entry.instrument).semitones;
+    return fingeringOf(entry.instrument, written);
 }

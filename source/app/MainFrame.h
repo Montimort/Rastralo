@@ -137,9 +137,12 @@ private:
     /// @brief Lets the user edit the text of the selected sign, note or rest.
     void editText();
 
-    /// @brief Lets the user edit the names and volumes of the voices, and choose the shown ones.
+    /// @brief Lets the user edit the voices and their instruments, and choose the shown ones.
     /// @param voice Index of the voice to start with.
     void editVoices(int voice);
+
+    /// @brief Lets the user set the volumes of all voices.
+    void editVolumes();
 
     /// @brief Goes to the next voice that is shown, if there is one.
     /// @param delta 1 for the one below, -1 for the one above.

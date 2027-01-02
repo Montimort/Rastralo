@@ -1080,3 +1080,53 @@ TEST(ChangesLayoutTest, StavesWithDifferentKeys)
         checkPages(PageLayout(score));
     }
 }
+
+TEST(PageLayoutTest, Fingerings)
+{
+    Score score = scoreWith(1, 2);
+    for (Voice& voice : score.voices)
+    {
+        voice.entry.instrument = InstrumentKind::TrumpetBFlat;
+        voice.entry.showsFingerings = true;
+        voice.events.clear();
+        for (int i = 0; i < 64; ++i) // "1 2 3" has the least space here
+            voice.events.push_back({{{i % 9 == 0 ? 42 : 28, i % 9 == 0 ? 0 : 1}}, {16}});
+        voice.events[3].hasFermata = true;
+        voice.events[5].text = "text";
+    }
+    for (const bool sharesStaff : {false, true})
+    {
+        SCOPED_TRACE(sharesStaff);
+        score.voices[1].entry.sharesStaff = sharesStaff;
+        checkPages(PageLayout(score));
+        checkSameBreaks(score);
+        const PageLayout pages(score);
+        std::size_t count = 0;
+        for (const ScoreLayout::System& system : pages.music().systems())
+        {
+            count += system.fingerings.size();
+            std::map<int, const ScoreLayout::PlacedFingering*> previous;
+            for (const ScoreLayout::PlacedFingering& fingering : system.fingerings)
+            {
+                const double y = system.staffBottoms[fingering.voice] + fingering.y;
+                EXPECT_GT(y, system.top);
+                EXPECT_LT(fingering.y, -4 * ScoreLayout::kSpace); // above the staff
+                if (const auto* last = previous[fingering.voice])
+                {
+                    EXPECT_DOUBLE_EQ(fingering.y, last->y); // a straight line
+                    EXPECT_GT(fingering.x - last->x, 2.3 * ScoreLayout::kSpace);
+                }
+                previous[fingering.voice] = &fingering;
+            }
+            if (sharesStaff && previous[0] && previous[1])
+            {
+                EXPECT_LT(previous[0]->y, previous[1]->y - ScoreLayout::kSpace);
+            }
+            for (const ScoreLayout::PlacedFermata& fermata : system.fermatas)
+                EXPECT_LT(fermata.y, previous[fermata.voice]->y);
+            for (const ScoreLayout::PlacedText& text : system.texts)
+                EXPECT_LT(text.y, previous[text.voice]->y);
+        }
+        EXPECT_EQ(count, 128u);
+    }
+}
