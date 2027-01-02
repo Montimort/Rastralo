@@ -91,10 +91,11 @@ the original when you save.
 | `ode-to-joy.musicxml` | Piano | 1 | Chords, triplets, crescendo, fermatas |
 | `frere-jacques.musicxml` | Three voices | 2 | A round, lyrics |
 | `minuet-in-g.musicxml` | Piano | 2 | Repeats, slurs |
+| `amazing-grace.musicxml` | Voice, piano | 1 | Lyrics with three verses, an upbeat |
 | `greensleeves.musicxml` | Flute, violin, harp, cello | 4 | 6/8 time, an upbeat, a change of tempo |
 | `canon-in-d.musicxml` | Three violins, cello | 4 | Notes down to thirty-seconds |
 
-The music is so old that its copyright has expired. The arrangements are under the licence of
+The music and the lyrics are so old that their copyright has expired. The arrangements are under the licence of
 Rastralo.
 
 ## Limitations
