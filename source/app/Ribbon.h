@@ -43,7 +43,8 @@ public:
         Action editHeading;       ///< Lets the user edit the text above the music.
         Action transposeScore;    ///< Lets the user move the whole score to another key.
         Action editText;          ///< Lets the user edit the text of what is selected.
-        Action editVoices;        ///< Lets the user change names, volumes and the shown voices.
+        Action editVoices;        ///< Lets the user change the voices and which ones are shown.
+        Action editVolumes;       ///< Lets the user set the volumes of all voices.
         Action cut;               ///< Copies the selection and deletes it.
         Action copy;              ///< Copies the selection.
         Action paste;             ///< Pastes what was copied.

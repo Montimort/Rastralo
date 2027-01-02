@@ -18,6 +18,7 @@
 #include "app/TransposeDialog.h"
 #include "app/VoiceBar.h"
 #include "app/VoicesDialog.h"
+#include "app/VolumesDialog.h"
 
 #include <algorithm>
 #include <filesystem>
@@ -232,6 +233,7 @@ void MainFrame::createRibbon()
     commands.transposeScore = [this] { transposeScore(); };
     commands.editText = [this] { editText(); };
     commands.editVoices = [this] { editVoices(m_editor.voice()); };
+    commands.editVolumes = [this] { editVolumes(); };
     commands.cut = [this] { m_editor.cut(); };
     commands.copy = [this] { copy(); };
     commands.paste = [this] { paste(); };
@@ -518,9 +520,16 @@ void MainFrame::editText()
 void MainFrame::editVoices(int voice)
 {
     VoicesDialog dialog(this, m_editor.score().voices, voice);
-    dialog.onVolumeChanged = [&] { applyVolumes(dialog.entries()); };
     if (dialog.ShowModal() == wxID_OK)
         m_editor.setVoices(dialog.plan());
+}
+
+void MainFrame::editVolumes()
+{
+    VolumesDialog dialog(this, m_editor.voiceEntries(), m_editor.voice());
+    dialog.onChanged = [&] { applyVolumes(dialog.entries()); };
+    if (dialog.ShowModal() == wxID_OK)
+        m_editor.setVoiceEntries(dialog.entries());
     applyVolumes(m_editor.voiceEntries()); // if the user cancelled
 }
 

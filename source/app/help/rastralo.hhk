@@ -18,6 +18,7 @@
   <li><object type="text/sitemap"><param name="Name" value="Crescendo"><param name="Local" value="markings.html#loudness"></object>
   <li><object type="text/sitemap"><param name="Name" value="Demos"><param name="Local" value="files.html#demos"></object>
   <li><object type="text/sitemap"><param name="Name" value="Edit voices"><param name="Local" value="voices.html#working-with-voices"></object>
+  <li><object type="text/sitemap"><param name="Name" value="Edit volumes"><param name="Local" value="voices.html#volumes"></object>
   <li><object type="text/sitemap"><param name="Name" value="Export (PDF)"><param name="Local" value="pages.html#pdf"></object>
   <li><object type="text/sitemap"><param name="Name" value="Fermata"><param name="Local" value="markings.html#fermatas-and-text"></object>
   <li><object type="text/sitemap"><param name="Name" value="Focus"><param name="Local" value="voices.html#volumes"></object>

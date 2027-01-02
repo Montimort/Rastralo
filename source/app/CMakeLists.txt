@@ -18,6 +18,7 @@ add_executable(Rastralo WIN32 MACOSX_BUNDLE
   TransposeDialog.cpp
   VoiceBar.cpp
   VoicesDialog.cpp
+  VolumesDialog.cpp
   Zoom.cpp
   main.cpp
 )

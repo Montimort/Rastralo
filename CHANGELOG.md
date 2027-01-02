@@ -13,6 +13,10 @@
 - **Fingerings:** for a trumpet, cornet or flugelhorn in B♭, the valves to press can stand above the notes. Tick **Fingerings** for the voice under **Edit voices**.
 - **MusicXML:** instruments are saved, and also read from files of other programs.
 
+### Changed
+
+- **Edit voices** is less crowded: the volumes of all voices have moved to **Edit volumes** on the Sound tab, and the buttons **All** and **None** are now called **Show all** and **Show only the first**.
+
 ### Fixed
 
 - **Transpose** could write a later key signature with too many sharps or flats, if the key changed from many flats to many sharps within the piece.

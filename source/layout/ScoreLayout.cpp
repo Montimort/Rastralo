@@ -108,16 +108,15 @@ double textWidth(const std::string& text, double size)
 constexpr double kFingeringSize = 1.6 * kSpace; ///< Font size of fingerings.
 constexpr double kFingeringRow = 1.8 * kSpace;  ///< Height of a line of fingerings.
 constexpr double kFingeringGap = 1.1 * kSpace;  ///< Least space between two fingerings.
+constexpr double kValveWidth = 0.58 * kFingeringSize; ///< From one number of a fingering to the next.
 
 /// @brief Calculates the space for a fingering.
 /// @param text The fingering, see fingeringOf().
-/// @return The width; fonts with wider digits are drawn smaller.
+/// @return The width. The numbers are close together, so that they look like one sign.
 double fingeringWidth(const std::string& text)
 {
-    double width = 0;
-    for (const char c : text)
-        width += c == ' ' ? 0.25 : 0.52;
-    return width * kFingeringSize;
+    return static_cast<double>(text.size() - std::count(text.begin(), text.end(), ' '))
+           * kValveWidth;
 }
 
 /// @brief Finds the pitch on the lowest staff line.
@@ -2284,12 +2283,20 @@ void ScoreLayout::drawAnnotations(wxGraphicsContext& gc, const System& system,
     }
 
     for (const PlacedFingering& fingering : system.fingerings)
-        drawText(gc, fingering.text, fingering.x,
-                 system.staffBottoms[fingering.voice] + fingering.y
-                     - kFingeringSize * kLineSpacing / 2,
-                 kFingeringSize, 0.5, fingeringWidth(fingering.text),
-                 wxFontInfo().Family(wxFONTFAMILY_ROMAN),
-                 colourOfEvent(fingering.voice, fingering.event));
+    {
+        const double top = system.staffBottoms[fingering.voice] + fingering.y
+                           - kFingeringSize * kLineSpacing / 2;
+        double x = fingering.x - fingeringWidth(fingering.text) / 2 + kValveWidth / 2;
+        for (const char valve : fingering.text)
+        {
+            if (valve == ' ')
+                continue;
+            drawText(gc, wxString(valve), x, top, kFingeringSize, 0.5, kValveWidth,
+                     wxFontInfo().Family(wxFONTFAMILY_ROMAN),
+                     colourOfEvent(fingering.voice, fingering.event));
+            x += kValveWidth;
+        }
+    }
     for (const PlacedFermata& fermata : system.fermatas)
     {
         glyphs::setColour(gc, colourOfEvent(fermata.voice, fermata.event), kSpace);

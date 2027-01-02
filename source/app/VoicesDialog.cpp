@@ -8,7 +8,6 @@
 #include <wx/panel.h>
 #include <wx/scrolwin.h>
 #include <wx/sizer.h>
-#include <wx/slider.h>
 #include <wx/stattext.h>
 #include <wx/textctrl.h>
 
@@ -17,8 +16,9 @@
 
 namespace
 {
-/// Show, name, instrument, fingerings, staff, volume, percent, up, down and remove.
-constexpr int kColumns = 10;
+/// Show, name, instrument, fingerings, staff, up, down and remove.
+constexpr int kColumns = 8;
+constexpr int kLeastRows = 4; ///< The list has space for so many voices, even if there are fewer.
 } // namespace
 
 VoicesDialog::VoicesDialog(wxWindow* parent, const std::vector<Voice>& voices, int current)
@@ -38,17 +38,18 @@ VoicesDialog::VoicesDialog(wxWindow* parent, const std::vector<Voice>& voices, i
 
     auto* heading = new wxBoxSizer(wxHORIZONTAL);
     heading->Add(new wxStaticText(this, wxID_ANY,
-                                  "Tick the voices to be shown. The sliders set their volume."),
+                                  "Ticked voices are shown, printed and played."),
                  1, wxALIGN_CENTRE_VERTICAL | wxRIGHT, FromDIP(10));
     for (const bool value : {true, false})
     {
-        auto* button = new wxButton(this, wxID_ANY, value ? "All" : "None");
-        button->SetToolTip(value ? "Show all voices" : "Hide all but the first voice");
+        auto* button = new wxButton(this, wxID_ANY, value ? "Show all" : "Show only the first");
+        button->SetToolTip(value ? "Tick all voices"
+                                 : "Tick only the first voice, as one has to be shown");
         button->Bind(wxEVT_BUTTON, [this, value](wxCommandEvent&) {
             for (wxCheckBox* box : m_boxes)
                 box->SetValue(value);
             if (!value && !m_boxes.empty())
-                m_boxes.front()->SetValue(true); // one has to stay
+                m_boxes.front()->SetValue(true);
         });
         heading->Add(button, 0, wxLEFT, FromDIP(6));
     }
@@ -77,9 +78,6 @@ VoicesDialog::VoicesDialog(wxWindow* parent, const std::vector<Voice>& voices, i
 
     fill(current);
 
-    // Many voices are scrolled, so the list starts out as high as it needs at most.
-    const wxSize wanted = border->GetMinSize();
-    m_list->SetMinSize(wxSize(wanted.x + FromDIP(16), std::min(wanted.y, FromDIP(420))));
     Fit();
 
     // At least one voice has to be shown.
@@ -120,22 +118,9 @@ void VoicesDialog::addRow(std::size_t row)
     shares->SetToolTip("Write this voice on the same staff as the one above it");
     shares->SetValue(entry.sharesStaff);
     shares->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent&) { updateStaves(); });
-    auto* volume = new wxSlider(m_list, wxID_ANY, entry.volume, 0, kFullVolume, wxDefaultPosition,
-                                FromDIP(wxSize(120, -1)));
-    volume->SetToolTip("Volume of the voice when the score is played");
-    auto* percent = new wxStaticText(m_list, wxID_ANY, "100 %", wxDefaultPosition, wxDefaultSize,
-                                     wxST_NO_AUTORESIZE);
-    percent->SetMinSize(percent->GetBestSize());
-    percent->SetLabel(wxString::Format("%d %%", entry.volume));
-    volume->Bind(wxEVT_SLIDER, [this, percent](wxCommandEvent& event) {
-        percent->SetLabel(wxString::Format("%d %%", event.GetInt()));
-        if (onVolumeChanged)
-            onVolumeChanged();
-    });
-    // The mouse wheel scrolls the list, instead of changing these on the way.
-    for (wxWindow* control : {static_cast<wxWindow*>(volume), static_cast<wxWindow*>(instrument)})
-        control->Bind(wxEVT_MOUSEWHEEL,
-                      [this](wxMouseEvent& event) { m_list->ProcessWindowEvent(event); });
+    // The mouse wheel scrolls the list, instead of changing this on the way.
+    instrument->Bind(wxEVT_MOUSEWHEEL,
+                     [this](wxMouseEvent& event) { m_list->ProcessWindowEvent(event); });
 
     const auto smallButton = [this](const wxArtID& art, const wxString& tip, bool enabled) {
         auto* button = new wxBitmapButton(
@@ -180,8 +165,6 @@ void VoicesDialog::addRow(std::size_t row)
     m_grid->Add(instrument, 0, wxALIGN_CENTRE_VERTICAL);
     m_grid->Add(panel, 0, wxALIGN_CENTRE_VERTICAL);
     m_grid->Add(shares, 0, wxALIGN_CENTRE_VERTICAL);
-    m_grid->Add(volume, 0, wxALIGN_CENTRE_VERTICAL);
-    m_grid->Add(percent, 0, wxALIGN_CENTRE_VERTICAL);
     for (wxBitmapButton* button : {up, down, remove})
         m_grid->Add(button, 0, wxALIGN_CENTRE_VERTICAL);
 
@@ -190,7 +173,6 @@ void VoicesDialog::addRow(std::size_t row)
     m_fields.push_back(field);
     m_instruments.push_back(instrument);
     m_fingerings.push_back(fingerings);
-    m_volumes.push_back(volume);
 }
 
 void VoicesDialog::fill(int focused)
@@ -201,10 +183,14 @@ void VoicesDialog::fill(int focused)
     m_fields.clear();
     m_instruments.clear();
     m_fingerings.clear();
-    m_volumes.clear();
+    for (const char* title : {"Show", "Name", "Instrument"})
+        m_grid->Add(new wxStaticText(m_list, wxID_ANY, title));
+    for (int column = 3; column < kColumns; ++column)
+        m_grid->AddSpacer(0); // these controls have labels or tooltips
     for (std::size_t row = 0; row < m_plan.size(); ++row)
         addRow(row);
     updateStaves();
+    growList();
 
     m_list->FitInside();
     m_list->Layout();
@@ -225,6 +211,19 @@ void VoicesDialog::fill(int focused)
         const int top = m_list->CalcUnscrolledPosition(field->GetPosition()).y;
         m_list->Scroll(0, (top - m_list->GetClientSize().y / 2) / unit);
     });
+}
+
+void VoicesDialog::growList()
+{
+    wxSize wanted = m_list->GetSizer()->GetMinSize(); // also calculates the heights of the rows
+    const int missing = std::max(0, kLeastRows - static_cast<int>(m_plan.size()));
+    wanted.y += missing * (m_grid->GetRowHeights().Last() + m_grid->GetVGap());
+    // Many voices are scrolled.
+    m_list->SetMinSize(wxSize(wanted.x + FromDIP(16), std::min(wanted.y, FromDIP(560))));
+
+    wxSize size = GetSize();
+    size.IncTo(GetSizer()->ComputeFittingWindowSize(this)); // the user may have made it larger
+    SetSize(size);
 }
 
 void VoicesDialog::updateStaves()
@@ -289,7 +288,6 @@ void VoicesDialog::collect()
         VoiceEntry& entry = m_plan[v].entry;
         entry.name = m_fields[v]->GetValue().Trim(true).Trim(false).utf8_string();
         entry.isShown = m_boxes[v]->GetValue();
-        entry.volume = m_volumes[v]->GetValue();
         entry.sharesStaff = m_shares[v]->GetValue();
         entry.instrument = static_cast<InstrumentKind>(m_instruments[v]->GetSelection());
         entry.showsFingerings = m_fingerings[v]->GetValue();
@@ -300,14 +298,4 @@ std::vector<Editor::VoicePlan> VoicesDialog::plan()
 {
     collect();
     return m_plan;
-}
-
-std::vector<VoiceEntry> VoicesDialog::entries()
-{
-    collect();
-    std::vector<VoiceEntry> result;
-    result.reserve(m_plan.size());
-    for (const Editor::VoicePlan& voice : m_plan)
-        result.push_back(voice.entry);
-    return result;
 }

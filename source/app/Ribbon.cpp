@@ -624,8 +624,8 @@ void Ribbon::createScorePage()
     addButton(voices, "Edit voices", drawIcon([](wxGraphicsContext& gc, const wxColour& colour) {
                   drawText(gc, colour, "Vl.", 20, false);
               }),
-              "Add, remove, reorder and name the voices, choose which ones are shown,\n"
-              "and set their volumes",
+              "Add, remove, reorder and name the voices, and choose their instruments\n"
+              "and which ones are shown",
               [this] { CallAfter(m_commands.editVoices); });
     // Two notes on one staff, with their stems in different directions
     addButton(voices, "Second voice", drawIcon([](wxGraphicsContext& gc, const wxColour& colour) {
@@ -771,6 +771,8 @@ void Ribbon::addVoiceVolumeGroups(wxRibbonPage* page)
     panel->SetSizer(row);
 
     auto* volumes = addGroup(page, "Volumes", focus);
+    addButton(volumes, "Edit volumes", barsIcon({12, 24, 18}), "Set the volume of each voice",
+              [this] { CallAfter(m_commands.editVolumes); });
     addButton(volumes, "Focus", focus,
               "Play the selected voice at full volume, and all others softer",
               [this] { m_editor.focusActiveVoice(); }, {},
