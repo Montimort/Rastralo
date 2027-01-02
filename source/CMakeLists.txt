@@ -21,7 +21,7 @@ option(RASTRALO_SANITIZE "Find memory errors and undefined behaviour while runni
 
 option(RASTRALO_COVERAGE "Measure which code the unit tests reach (slower, needs Clang)" OFF)
 if(RASTRALO_COVERAGE AND NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
-  message(FATAL_ERROR "RASTRALO_COVERAGE needs Clang; the README tells how to choose it.")
+  message(FATAL_ERROR "RASTRALO_COVERAGE needs Clang; docs/building.md tells how to choose it.")
 endif()
 
 # For our own code only; warnings in the libraries would hide those that matter.
@@ -208,7 +208,7 @@ if(DOXYGEN_FOUND)
   set(DOXYGEN_MACRO_EXPANSION YES)
   set(DOXYGEN_EXPAND_ONLY_PREDEF YES)
   set(DOXYGEN_PREDEFINED RASTRALO_HAS_PDF "wxIMPLEMENT_APP(app)=")
-  doxygen_add_docs(docs core musicxml audio layout app ../README.md COMMENT "Writing the documentation to docs/html")
+  doxygen_add_docs(docs core musicxml audio layout app ../README.md ../docs/building.md COMMENT "Writing the documentation to docs/html")
 else()
   message(STATUS "Doxygen not found, so there is no \"docs\" target")
 endif()

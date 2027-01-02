@@ -14,16 +14,16 @@ For ideas, look at the [limitations](README.md#limitations) first, and then open
 Please open an issue before you start on anything larger, so that no work is wasted. Small
 corrections can come as a pull request right away.
 
-The README explains how to [build Rastralo](README.md#building) and
-[where to find what](README.md#structure-of-the-code). For a pull request:
+[Building Rastralo](docs/building.md) explains how to build it and
+[where to find what](docs/building.md#structure-of-the-code). For a pull request:
 
 - Keep it to one topic, and say what it changes and why.
-- Run the [unit tests](README.md#tests) and
-  [clang-tidy](README.md#looking-for-mistakes). All tests have to pass, and clang-tidy should find
-  nothing. GitHub checks both as well.
+- Run the [unit tests](docs/building.md#tests) and
+  [clang-tidy](docs/building.md#looking-for-mistakes). All tests have to pass, and clang-tidy
+  should find nothing. GitHub checks both as well.
 - Add a test for what you change in `core`, `musicxml`, `audio` or `layout`. The windows in `app`
   have no unit tests, so say what you tried by hand.
-- Describe new behaviour in the [user help](README.md#user-help).
+- Describe new behaviour in the [user help](docs/building.md#user-help).
 - Follow the style of the code around it. Functions, classes and members have a short Doxygen
   comment, and lines have about 100 characters at most.
 
