@@ -1,8 +1,8 @@
 cmake_minimum_required(VERSION 3.16)
 
-project(Rastralo VERSION 0.2.0 LANGUAGES C CXX)
+project(Rastralo VERSION 1.0.0 LANGUAGES C CXX)
 # What kind of version it is: "dev" between releases, "beta" for a beta, empty for a final version.
-set(RASTRALO_VERSION_SUFFIX "")
+set(RASTRALO_VERSION_SUFFIX "dev")
 # The version as the user sees it, in the program and in both setups. The tag of a release is the
 # same with a "v" before it.
 set(RASTRALO_VERSION_TEXT "${PROJECT_VERSION}")
